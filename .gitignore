@@ -144,6 +144,14 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+.tanstack/
+
+# Generated Project Intel runtime bundle
+extensions/project-intel/extension.mjs
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # Astro generated types
 .astro/

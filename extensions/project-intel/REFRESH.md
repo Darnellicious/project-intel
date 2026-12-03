@@ -1,0 +1,168 @@
+# Project Intel — refresh playbook
+
+You (the chat agent) were asked by the **Project Intel** canvas to refresh intel for one or more
+projects. Work autonomously and keep chat output brief. The canvas re-reads the data files on its
+own; you do not need to open or reload it.
+
+Data directory: given in the prompt (default `~\Documents\CopilotAutomations\project-intel`), along with exact file paths.
+
+- `intel-config.json` — the canvas's project list (id, name, description, keywords, channels, people, adoHints, lookbackDays) and `me` (the user).
+- `projects.json`, `queries.json`, `Search-ProjectIntel.ps1`, `output/` — the user's pre-existing WorkIQ intel script and its outputs. **Never edit `projects.json`/`queries.json`/the script.**
+- `snapshots/<projectId>/<YYYY-MM-DD>.json` — one structured snapshot per project per run. **You write these.**
+- `digests/<projectId>-digest-<YYYY-MM-DD>.md` — human-readable digest. **You write these.**
+- `digests/project-intel-summary-<YYYY-MM-DD>.md` — cross-project "what changed" + backlog candidates. **You write this.**
+- `state.json` — the user's pin/snooze/done overrides, manual priorities, and saved item/backlog order. **Never edit.**
+
+The canvas lets users drag items by their grip (or use move-up/down buttons) in the Focus
+queue, project item groups, and backlog lists. A move adopts the destination item's
+P0/P1/P2 priority (P2 when unset) and saves the exact relative order, including when
+filters are active. Pinned items remain on top; unpin before moving between pinned and
+unpinned items. These overrides survive refreshes through stable item ids; keep writing
+the source-derived priority in snapshots, not the user's override.
+
+## Hard rules
+
+- **Read-only** against M365 and Azure DevOps. Never send messages, never create/modify work items.
+- Every item, change, and backlog candidate must cite at least one source (`sourceIds`) that has a real `url` when one is available. Do not invent facts.
+- Keep credentials/tokens out of all output.
+- Write valid JSON (UTF-8, no comments, no trailing commas). Validate by parsing it after writing (e.g. `Get-Content <file> -Raw | ConvertFrom-Json`).
+
+## Step 1 — Gather (per project)
+
+**Preferred path — existing script.** If `Search-ProjectIntel.ps1` exists in the data dir and the
+project id matches a `shortName` in `projects.json`, run it (10–25 minutes; wait for completion
+rather than polling):
+
+    pwsh -NoProfile -File "<dataDir>\Search-ProjectIntel.ps1" -TimeoutSec 300 -Only <id>[,<id2>]
+
+Then read today's outputs in `output/`: `<id>-digest-<date>.md`, `sources-<date>.csv`,
+`project-intel-summary-<date>.md` (and `output/raw/<id>/*.json` for detail) and convert every
+finding into snapshot items/changes/backlog with its source link. If the queries errored or
+pwsh/the script is missing, use the fallback below. Projects not in `projects.json` always use the
+fallback. On a first run (no previous snapshot), the newest older `output/<id>-digest-*.md` is a
+useful baseline for "what changed".
+
+**Fallback — WorkIQ directly.** Load the **workiq** skill and query it. For each project, scope queries with its `name`, `keywords`,
+named Teams `channels`, and `people`, over the last `lookbackDays` days (default 14) — plus
+anything older that is still open. Run a focused battery, asking explicitly for source links:
+
+1. Overview / current status
+2. Updates in the window (what happened, when)
+3. Decisions made (who, when)
+4. Action items (owner, due date, status) — call out ones owned by or asked of the user (`me` in intel-config.json)
+5. Risks / blockers / open questions (severity)
+6. Features, requirements, user stories being requested
+7. Timeline / milestones / deadlines
+8. Stakeholders and their roles
+9. Source sweeps: Emails; Teams chats & group chats; each named channel (deep dive); meeting transcripts/recaps; SharePoint/OneDrive documents
+
+If the project has `adoHints` (area path, tags, query, or work item IDs), use the Azure DevOps MCP
+read tools (`wit_work_item`, `search_workitem`, `wit_query`) to pull related work items' state. Also
+collect any ADO work item IDs referenced in sources so backlog candidates can link instead of
+duplicating.
+
+If WorkIQ errors, retry once with a narrower query; if it still fails, write the snapshot with what
+you have and set `healthReason` to note the gap.
+
+## Step 2 — Diff against the previous snapshot
+
+The prompt gives the previous snapshot path (if any). **Reuse the previous `id` for any item that is
+the same underlying thing** (same action/decision/risk, even if reworded) — ids must be stable across
+runs because the user's triage state and "New" detection key off them. New items get a new id:
+a short kebab-case slug of the title (e.g. `confirm-locale-list-for-fy27`). Mark previously-open items
+that are now resolved with `status: "done"` rather than dropping them in the same run.
+
+Populate `changes` with what materially changed since the previous snapshot (new decisions, new
+action items, new/escalated risks, status changes, slipped dates), newest first.
+
+## Step 3 — Prioritize
+
+Assign `priority` to every item and backlog candidate:
+
+- **P0** — needs the user's attention now: overdue or due ≤2 days and owned by/asked of the user, a blocker on a committed date, a decision the user must make, an escalation.
+- **P1** — important this week: open actions with near dates, medium/high risks, open questions directed at the user, upcoming milestones.
+- **P2** — FYI / track: decisions made, low risks, updates, items owned by others with no near date.
+
+Set `ownerIsMe: true` when the user owns or was asked to do it. The canvas adds deterministic
+urgency (overdue, due soon, yours, blocked, recency, new) on top of your priority.
+
+Set project `health`: `red` (committed date at risk / unresolved blocker), `yellow` (risks or slips
+being managed), `green` (on track). Give a one-line `healthReason`.
+
+## Step 4 — Write the snapshot
+
+Write `snapshots/<projectId>/<today>.json` (overwrite if today's exists) with exactly this shape:
+
+```json
+{
+  "projectId": "example-project",
+  "generatedAt": "2026-10-01T18:30:00-04:00",
+  "windowDays": 14,
+  "summary": "2-4 sentence status of the project right now.",
+  "health": "yellow",
+  "healthReason": "Vendor locale list not confirmed; Nov milestone at risk.",
+  "changes": [
+    { "text": "Decision: launch with 8 locales instead of 12.", "date": "2026-09-29", "sourceIds": ["s3"] }
+  ],
+  "items": [
+    {
+      "id": "confirm-locale-list",
+      "kind": "action",
+      "title": "Confirm final locale list with vendor",
+      "detail": "Vendor needs the list to start the translation pass.",
+      "owner": "Example User",
+      "ownerIsMe": true,
+      "due": "2026-10-03",
+      "date": "2026-09-29",
+      "priority": "P0",
+      "status": "open",
+      "sourceIds": ["s1", "s3"]
+    },
+    {
+      "id": "vendor-capacity-risk",
+      "kind": "risk",
+      "title": "Vendor capacity for RTL locales",
+      "severity": "high",
+      "priority": "P1",
+      "status": "open",
+      "date": "2026-09-28",
+      "sourceIds": ["s2"]
+    }
+  ],
+  "backlog": [
+    {
+      "id": "locale-fallback-ux",
+      "title": "Locale fallback experience for untranslated content",
+      "description": "When content isn't translated, show English with a banner explaining availability.",
+      "type": "User Story",
+      "parent": "Example Project",
+      "acceptanceCriteria": ["Given an untranslated page, when ..., then ..."],
+      "requestedBy": "Jane Doe",
+      "priority": "P1",
+      "existingWorkItemId": null,
+      "sourceIds": ["s4"]
+    }
+  ],
+  "stakeholders": [ { "name": "Jane Doe", "role": "PM, Localization" } ],
+  "sources": [
+    { "id": "s1", "type": "email", "title": "RE: Locale list", "url": "https://outlook.office.com/...", "date": "2026-09-29", "from": "Jane Doe" }
+  ],
+  "workItems": [ { "id": 123456, "title": "Localization pipeline", "state": "Active", "url": "https://dev.azure.com/..." } ]
+}
+```
+
+Field values: `kind` ∈ action | decision | risk | question | milestone | update; `status` ∈ open |
+in-progress | blocked | done; `priority` ∈ P0 | P1 | P2; `severity` ∈ high | medium | low; source
+`type` ∈ email | chat | channel | meeting | document | workitem | other; backlog `type` ∈ Epic |
+Feature | User Story | Task | Bug. Dates are `YYYY-MM-DD` (or ISO datetimes). Source ids only need
+to be unique within the snapshot.
+
+## Step 5 — Write digests
+
+- `digests/<projectId>-digest-<today>.md` — Overview, What changed since last run, Decisions, Action items (owner/due), Risks & blockers, Features/requirements, Timeline, Stakeholders, Sources. Inline source links.
+- `digests/project-intel-summary-<today>.md` — per project: what changed; then a cross-project, P0→P2 list of ADO backlog candidates (title, description, type, parent, acceptance criteria, requested-by, source link) and the list of existing ADO work item IDs to link/update instead of duplicating.
+
+## Step 6 — Report
+
+Reply in chat with ≤8 lines: per project counts (changes / decisions / actions / risks), top 3 P0/P1
+items, and the snapshot paths. If nothing materially changed, say so in one line.
