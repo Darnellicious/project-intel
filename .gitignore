@@ -147,7 +147,7 @@ vite.config.ts.timestamp-*
 .tanstack/
 
 # Generated Project Intel runtime bundle
-extensions/project-intel/extension.mjs
+/extension.mjs
 
 # Python bytecode
 __pycache__/
