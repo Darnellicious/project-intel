@@ -173,6 +173,11 @@ export function latestSnapshots(projectId: string): { latest: Snapshot | null; p
 export function readState(): StateFile {
   const s = readJson<StateFile>(STATE_FILE, { items: {}, refresh: null });
   s.items ??= {};
+  s.refreshes ??= {};
+  if (s.refresh) {
+    for (const projectId of s.refresh.projectIds) s.refreshes[projectId] ??= s.refresh.at;
+    s.refresh = null;
+  }
   return s;
 }
 
@@ -184,10 +189,12 @@ export function setItemState(key: string, state: UserState | null, until?: strin
   return s.items[key] ?? null;
 }
 
-export function markRefresh(projectIds: string[]): void {
+export function markRefresh(projectIds: string[]): string {
   const s = readState();
-  s.refresh = { projectIds, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  for (const projectId of projectIds) s.refreshes![projectId] = at;
   writeJson(STATE_FILE, s);
+  return at;
 }
 
 export function saveItemOrder(key: string, priority: Priority, family: "items" | "backlog", order: string[]): void {
@@ -199,8 +206,10 @@ export function saveItemOrder(key: string, priority: Priority, family: "items" |
   writeJson(STATE_FILE, s);
 }
 
-export function clearRefresh(): void {
+export function clearRefresh(projectIds: string[], at: string): void {
   const s = readState();
-  s.refresh = null;
+  for (const projectId of projectIds) {
+    if (s.refreshes?.[projectId] === at) delete s.refreshes[projectId];
+  }
   writeJson(STATE_FILE, s);
 }

@@ -101,6 +101,8 @@ export interface StateFile {
   items: Record<string, ItemOverride>;
   priorities?: Record<string, Priority>;
   order?: { items?: string[]; backlog?: string[] };
+  refreshes?: Record<string, string>;
+  /** Read for compatibility with state files written before per-project refresh tracking. */
   refresh?: { projectIds: string[]; at: string } | null;
 }
 

@@ -137,10 +137,10 @@ function scoreSnapshot(project: Project, snap: Snapshot, prev: Snapshot | null, 
 }
 
 function isRefreshing(projectId: string, state: StateFile, snap: Snapshot | null): boolean {
-  const r = state.refresh;
-  if (!r || !r.projectIds.includes(projectId)) return false;
-  if (Date.now() - Date.parse(r.at) > REFRESH_TIMEOUT_MS) return false;
-  return !snap || Date.parse(snap.generatedAt) < Date.parse(r.at);
+  const at = state.refreshes?.[projectId] ??
+    (state.refresh?.projectIds.includes(projectId) ? state.refresh.at : undefined);
+  if (!at || Date.now() - Date.parse(at) > REFRESH_TIMEOUT_MS) return false;
+  return !snap || Date.parse(snap.generatedAt) < Date.parse(at);
 }
 
 function buildCard(project: Project, snap: Snapshot | null, items: ScoredItem[], state: StateFile): ProjectCard {
@@ -258,6 +258,6 @@ export function buildBacklog(includeInactive = false): BacklogRow[] {
 
 export function findItem(key: string): ScoredItem | BacklogRow | null {
   const [projectId] = key.split(":");
-  if (key.includes(":backlog:")) return buildBacklog().find((b) => b.key === key) ?? null;
+  if (key.includes(":backlog:")) return buildBacklog(true).find((b) => b.key === key) ?? null;
   return buildProjectDetail(projectId)?.items.find((i) => i.key === key) ?? null;
 }

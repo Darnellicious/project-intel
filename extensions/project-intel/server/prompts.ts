@@ -7,7 +7,7 @@ export function refreshPrompt(projects: Project[], playbook: string): string {
   const date = today();
   const lines = projects.map((p) => {
     const { dates } = latestSnapshots(p.id);
-    const prev = dates.find((d) => d !== date) ?? dates[0];
+    const prev = dates[0];
     return [
       `- **${p.name}** (id \`${p.id}\`)`,
       `  - keywords: ${p.keywords.join(", ") || "(none)"}; channels: ${p.channels.join(", ") || "(none)"}; people: ${(p.people ?? []).join(", ") || "(none)"}; lookback: ${p.lookbackDays ?? 14}d`,

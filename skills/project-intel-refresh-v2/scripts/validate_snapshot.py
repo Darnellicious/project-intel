@@ -51,6 +51,10 @@ def validate(data, project, previous=None):
         if not isinstance(entry.get(field), str) or not entry[field].strip():
             errors.append(label + " requires nonempty " + field)
 
+    def optional_text(entry, field, label):
+        if field in entry and not isinstance(entry[field], str):
+            errors.append(label + " " + field + " must be a string when present")
+
     def date_field(entry, field, label, required=False):
         if field not in entry:
             if required:
@@ -127,6 +131,8 @@ def validate(data, project, previous=None):
         date_field(entry, "due", "Item")
         if "ownerIsMe" in entry and type(entry["ownerIsMe"]) is not bool:
             errors.append("ownerIsMe must be boolean")
+        optional_text(entry, "detail", "Item")
+        optional_text(entry, "owner", "Item")
     for entry in lists["backlog"]:
         nonempty(entry, "title", "Backlog entry")
         if entry.get("priority") not in ("P0", "P1", "P2"):

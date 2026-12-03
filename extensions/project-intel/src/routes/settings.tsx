@@ -59,7 +59,7 @@ function Settings() {
           <input className="field" value={cfg.me.name} onChange={(e) => setCfg({ ...cfg, me: { ...cfg.me, name: e.target.value } })} />
         </Field>
         <Field label="Aliases (comma-separated)">
-          <input className="field" value={cfg.me.aliases.join(", ")} onChange={(e) => setCfg({ ...cfg, me: { ...cfg.me, aliases: list(e.target.value) } })} />
+          <CommaSeparatedInput value={cfg.me.aliases} onCommit={(aliases) => setCfg((current) => current ? { ...current, me: { ...current.me, aliases } } : current)} />
         </Field>
       </div>
 
@@ -79,13 +79,13 @@ function Settings() {
             <textarea className="field" rows={2} value={p.description ?? ""} onChange={(e) => update(i, { description: e.target.value })} />
           </Field>
           <Field label="Keywords (comma-separated)">
-            <input className="field" value={p.keywords.join(", ")} onChange={(e) => update(i, { keywords: list(e.target.value) })} />
+            <CommaSeparatedInput value={p.keywords} onCommit={(keywords) => update(i, { keywords })} />
           </Field>
           <Field label="Teams channels (comma-separated)">
-            <input className="field" value={p.channels.join(", ")} onChange={(e) => update(i, { channels: list(e.target.value) })} />
+            <CommaSeparatedInput value={p.channels} onCommit={(channels) => update(i, { channels })} />
           </Field>
           <Field label="Key people (comma-separated)">
-            <input className="field" value={(p.people ?? []).join(", ")} onChange={(e) => update(i, { people: list(e.target.value) })} />
+            <CommaSeparatedInput value={p.people ?? []} onCommit={(people) => update(i, { people })} />
           </Field>
           <Field label="Lookback days">
             <input className="field" type="number" min={1} max={90} value={p.lookbackDays ?? 14} onChange={(e) => update(i, { lookbackDays: Number(e.target.value) || 14 })} />
@@ -97,6 +97,25 @@ function Settings() {
         </div>
       ))}
     </div>
+  );
+}
+
+function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (values: string[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+
+  useEffect(() => setText(value.join(", ")), [value]);
+
+  return (
+    <input
+      className="field"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        const values = list(text);
+        setText(values.join(", "));
+        onCommit(values);
+      }}
+    />
   );
 }
 

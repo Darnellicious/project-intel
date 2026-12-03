@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendJson } from "./respond.ts";
 import { buildBacklog, buildOverview, buildProjectDetail, findItem } from "./score.ts";
-import { DATA_DIR, markRefresh, readConfig, setItemState, writeConfig } from "./store.ts";
+import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, writeConfig } from "./store.ts";
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
 import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
@@ -25,15 +25,53 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
   const active = readConfig().projects.filter((p) => p.active);
   const targets = projectIds?.length ? active.filter((p) => projectIds.includes(p.id)) : active;
   if (!targets.length) throw new Error("No matching active projects to refresh.");
-  markRefresh(targets.map((p) => p.id));
-  await ctx.dispatch(refreshPrompt(targets, ctx.playbook));
+  const refreshing = new Set(buildOverview().projects.filter((p) => p.refreshing).map((p) => p.id));
+  const conflicts = targets.filter((p) => refreshing.has(p.id)).map((p) => p.name);
+  if (conflicts.length) throw new Error(`Already refreshing: ${conflicts.join(", ")}`);
+
+  const ids = targets.map((p) => p.id);
+  const at = markRefresh(ids);
+  try {
+    await ctx.dispatch(refreshPrompt(targets, ctx.playbook));
+  } catch (err) {
+    clearRefresh(ids, at);
+    throw err;
+  }
   return targets.map((p) => p.id);
+}
+
+function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const match = host.match(/^(127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/i);
+  return !!match && (match[2] === undefined || Number(match[2]) <= 65535);
+}
+
+function isSameOrigin(req: IncomingMessage): boolean {
+  const host = req.headers.host;
+  const origin = req.headers.origin;
+  if (!isLoopbackHost(host) || !origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const expectedOrigin = new URL(`http://${host}`).origin;
+    return parsed.protocol === "http:" && parsed.origin === origin && parsed.origin === expectedOrigin;
+  } catch {
+    return false;
+  }
 }
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiContext): Promise<boolean> {
   const url = new URL(req.url || "/", "http://127.0.0.1");
   const p = url.pathname;
   if (!p.startsWith("/api/")) return false;
+
+  if (!isLoopbackHost(req.headers.host)) {
+    sendJson(res, 403, { error: "loopback Host required" });
+    return true;
+  }
+  if (req.method !== "GET" && req.method !== "HEAD" && !isSameOrigin(req)) {
+    sendJson(res, 403, { error: "same-origin request required" });
+    return true;
+  }
 
   try {
     if (req.method === "GET" && p === "/api/overview") return sendJson(res, 200, buildOverview()), true;

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { AlertTriangle, CalendarClock, Inbox, Octagon, RefreshCw, Sparkles, User } from "lucide-react";
 import type { ItemKind, ProjectCard, ScoredItem } from "../../shared/types.ts";
 import { useOverview, useRefresh } from "../lib/api";
-import { relTime, dueLabel } from "../lib/format";
+import { relTime } from "../lib/format";
 import { HealthDot } from "../components/Badges";
 import { ItemRow } from "../components/ItemRow";
 import { SortableList } from "../components/SortableList";
@@ -23,14 +23,13 @@ const STATS: { key: StatKey; label: string; icon: typeof Inbox; hot?: boolean }[
 ];
 
 function matchStat(i: ScoredItem, k: StatKey): boolean {
-  const d = dueLabel(i.due);
   switch (k) {
-    case "overdue": return d?.tone === "overdue" && i.status !== "done";
-    case "dueThisWeek": return !!d && d.tone !== "later";
+    case "overdue": return i.reasons.some((r) => r.startsWith("Overdue"));
+    case "dueThisWeek": return i.reasons.some((r) => r === "Due today" || r.startsWith("Due in") || r === "Due this week");
     case "blocked": return i.status === "blocked";
     case "highRisks": return i.kind === "risk" && i.severity === "high";
     case "newItems": return i.isNew;
-    case "mine": return !!i.ownerIsMe;
+    case "mine": return i.reasons.includes("Yours");
   }
 }
 

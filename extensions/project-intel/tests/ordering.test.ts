@@ -3,15 +3,15 @@ import { after, beforeEach, test } from "node:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { applySavedOrder, moveRelative } from "../shared/ordering.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
 const { readState, setItemState, markRefresh } = await import("../server/store.ts");
-const { buildOverview, buildProjectDetail, buildBacklog } = await import("../server/score.ts");
+const { buildOverview, buildProjectDetail, buildBacklog, findItem } = await import("../server/score.ts");
 const { reorderItem, ReorderError } = await import("../server/reorder.ts");
-const { handleApi } = await import("../server/api.ts");
+const { handleApi, requestRefresh } = await import("../server/api.ts");
 
 const statePath = path.join(dir, "state.json");
 const snapshotPath = path.join(dir, "snapshots", "p", "2026-10-02.json");
@@ -121,6 +121,62 @@ test("project updates and inactive project items can be reordered", () => {
   assert.equal(buildProjectDetail("p")!.items[0].priority, "P0");
 });
 
+test("refresh requests track projects independently and reject overlapping work", async () => {
+  const cfgPath = path.join(dir, "intel-config.json");
+  writeFileSync(cfgPath, JSON.stringify({
+    me: { name: "Me", aliases: [] },
+    projects: [
+      { id: "p", name: "Project", active: true },
+      { id: "q", name: "Second project", active: true },
+    ],
+  }));
+  let releaseFirst!: () => void;
+  let dispatches = 0;
+  const ctx = {
+    playbook: "",
+    dispatch: async () => {
+      dispatches++;
+      if (dispatches === 1) await new Promise<void>((resolve) => { releaseFirst = resolve; });
+    },
+  };
+
+  const first = requestRefresh(ctx, ["p"]);
+  await assert.rejects(requestRefresh(ctx, ["p"]), /Already refreshing/);
+  assert.deepEqual(await requestRefresh(ctx, ["q"]), ["q"]);
+  assert.deepEqual(Object.keys(readState().refreshes ?? {}).sort(), ["p", "q"]);
+  assert.equal(buildOverview().projects.find((project) => project.id === "p")?.refreshing, true);
+  assert.equal(buildOverview().projects.find((project) => project.id === "q")?.refreshing, true);
+  releaseFirst();
+  assert.deepEqual(await first, ["p"]);
+});
+
+test("failed refresh dispatch rolls back only its own markers", async () => {
+  const cfgPath = path.join(dir, "intel-config.json");
+  writeFileSync(cfgPath, JSON.stringify({
+    me: { name: "Me", aliases: [] },
+    projects: [
+      { id: "p", name: "Project", active: true },
+      { id: "q", name: "Second project", active: true },
+    ],
+  }));
+  markRefresh(["p"]);
+
+  await assert.rejects(requestRefresh({
+    playbook: "",
+    dispatch: async () => { throw new Error("dispatch failed"); },
+  }, ["q"]), /dispatch failed/);
+  assert.deepEqual(Object.keys(readState().refreshes ?? {}), ["p"]);
+});
+
+test("backlog candidates on inactive projects can be resolved for drafting", () => {
+  const cfgPath = path.join(dir, "intel-config.json");
+  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+  cfg.projects[0].active = false;
+  writeFileSync(cfgPath, JSON.stringify(cfg));
+
+  assert.equal(findItem("p:backlog:a")?.key, "p:backlog:a");
+});
+
 test("HTTP endpoint validates requests and persists a valid move", async () => {
   const server = createServer((req, res) => {
     void handleApi(req, res, { dispatch: async () => {}, playbook: "" });
@@ -129,10 +185,25 @@ test("HTTP endpoint validates requests and persists a valid move", async () => {
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const url = `http://127.0.0.1:${address.port}/api/item-order`;
-  const post = (body: unknown) => fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const origin = new URL(url).origin;
+  const post = (body: unknown, headers: Record<string, string> = {}) => fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin, ...headers }, body: JSON.stringify(body),
   });
   try {
+    assert.equal((await post({ key: "p:c", targetKey: "p:a", position: "before" }, { Origin: "http://evil.example" })).status, 403);
+    assert.equal((await post({ key: "p:c", targetKey: "p:a", position: "before" }, { Origin: "" })).status, 403);
+    const wrongHostStatus = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({
+        hostname: "127.0.0.1", port: address.port, path: "/api/item-order", method: "POST",
+        headers: { Host: "evil.example", Origin: "http://evil.example", "Content-Type": "application/json" },
+      }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify({ key: "p:c", targetKey: "p:a", position: "before" }));
+    });
+    assert.equal(wrongHostStatus, 403);
     assert.equal((await post({ key: 4, targetKey: "p:a", position: "before" })).status, 400);
     assert.equal((await post({ key: "p:c", targetKey: "p:a", position: "sideways" })).status, 400);
     assert.equal((await post({ key: "p:c", targetKey: "gone", position: "after" })).status, 400);
