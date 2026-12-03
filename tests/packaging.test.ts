@@ -3,9 +3,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { packagePlugin } from "../scripts/package-plugin.mjs";
 
 let root: string;
+
+test("declares hosted WorkIQ and read-only Azure DevOps refresh connections", () => {
+  const config = JSON.parse(readFileSync(fileURLToPath(new URL("../.mcp.json", import.meta.url)), "utf8"));
+  assert.equal(config.mcpServers.workiq.type, "http");
+  assert.equal(new URL(config.mcpServers.workiq.url).protocol, "https:");
+  assert.equal(config.mcpServers.ado.type, "http");
+  assert.equal(new URL(config.mcpServers.ado.url).protocol, "https:");
+  assert.equal(config.mcpServers.ado.headers["X-MCP-Toolsets"], "wit");
+  assert.equal(config.mcpServers.ado.headers["X-MCP-Readonly"], "true");
+});
 
 function write(relative: string, content = relative): void {
   const target = path.join(root, relative);
@@ -18,6 +29,7 @@ beforeEach(() => {
   for (const file of [
     ".claude-plugin/plugin.json",
     "agency.json",
+    ".mcp.json",
     "README.md",
     "LICENSE",
     "extension.mjs",
@@ -50,6 +62,7 @@ test("packages root build artifacts beside the playbook without development or u
   for (const file of [
     ".claude-plugin/plugin.json",
     "agency.json",
+    ".mcp.json",
     "skills/refresh/SKILL.md",
     "skills/refresh/references/checkpoints.md",
     "skills/refresh/scripts/validate.py",
@@ -73,6 +86,14 @@ test("a missing build artifact preserves the previous package", () => {
 
   assert.throws(() => packagePlugin(root), /Missing build artifact: dist\/index.html/);
   assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/index.html"), "utf8"), "dist/index.html");
+});
+
+test("a missing MCP configuration preserves the previous package", () => {
+  const output = packagePlugin(root);
+  rmSync(path.join(root, ".mcp.json"));
+
+  assert.throws(() => packagePlugin(root), /Missing plugin configuration: \.mcp\.json/);
+  assert.equal(readFileSync(path.join(output, ".mcp.json"), "utf8"), ".mcp.json");
 });
 
 test("repackaging removes obsolete files and copies the new build", () => {

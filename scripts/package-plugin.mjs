@@ -3,6 +3,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function packagePlugin(root) {
+  if (!statSync(path.join(root, ".mcp.json"), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("Missing plugin configuration: .mcp.json.");
+  }
   for (const required of ["extension.mjs", "dist/index.html"]) {
     if (!statSync(path.join(root, required), { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Missing build artifact: ${required}. Run npm run build first.`);
@@ -17,6 +20,7 @@ export function packagePlugin(root) {
   const entries = [
     [".claude-plugin/plugin.json", ".claude-plugin/plugin.json"],
     ["agency.json", "agency.json"],
+    [".mcp.json", ".mcp.json"],
     ["README.md", "README.md"],
     ["LICENSE", "LICENSE"],
     ["skills", "skills"],
