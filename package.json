@@ -1,16 +1,21 @@
 {
   "name": "project-intel",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
   "type": "module",
-  "description": "Project Intel - prioritized dashboard of projects and discussions across M365 + ADO. React + TanStack.",
+  "description": "Project Intel plugin: companion skills for Copilot and Claude Code, plus a Copilot canvas.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "vite build --watch",
     "build:client": "vite build",
     "build:server": "esbuild server/extension.ts --bundle --platform=node --format=esm --outfile=extension.mjs --external:@github/copilot-sdk",
     "build": "npm run build:client && npm run build:server",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts && python -m unittest discover -s skills/project-intel-refresh-v2/tests",
+    "package": "npm run build && node scripts/package-plugin.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",

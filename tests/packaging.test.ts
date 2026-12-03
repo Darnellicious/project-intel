@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { packagePlugin } from "../scripts/package-plugin.mjs";
+
+let root: string;
+
+function write(relative: string, content = relative): void {
+  const target = path.join(root, relative);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, content);
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "project-intel-package-test-"));
+  for (const file of [
+    ".claude-plugin/plugin.json",
+    "agency.json",
+    "README.md",
+    "LICENSE",
+    "extension.mjs",
+    "dist/index.html",
+    "dist/assets/app.js",
+    "REFRESH.md",
+    "skills/refresh/SKILL.md",
+    "skills/refresh/references/checkpoints.md",
+    "skills/refresh/scripts/validate.py",
+  ]) {
+    write(file);
+  }
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+test("packages root build artifacts beside the playbook without development or user data", () => {
+  for (const file of [
+    "server/extension.ts",
+    "node_modules/private/index.js",
+    "snapshots/private.json",
+    ".env",
+    "skills/refresh/tests/test_validate.py",
+    "skills/refresh/scripts/__pycache__/validate.pyc",
+  ]) {
+    write(file);
+  }
+
+  const output = packagePlugin(root);
+  for (const file of [
+    ".claude-plugin/plugin.json",
+    "agency.json",
+    "skills/refresh/SKILL.md",
+    "skills/refresh/references/checkpoints.md",
+    "skills/refresh/scripts/validate.py",
+  ]) {
+    assert.equal(readFileSync(path.join(output, file), "utf8"), file);
+  }
+  for (const file of ["extension.mjs", "dist/index.html", "dist/assets/app.js", "REFRESH.md"]) {
+    assert.equal(readFileSync(path.join(output, "extensions/project-intel", file), "utf8"), file);
+  }
+  for (const file of [
+    "server", "node_modules", "snapshots", ".env",
+    "skills/refresh/tests", "skills/refresh/scripts/__pycache__",
+  ]) {
+    assert.equal(existsSync(path.join(output, file)), false, file);
+  }
+});
+
+test("a missing build artifact preserves the previous package", () => {
+  const output = packagePlugin(root);
+  rmSync(path.join(root, "dist/index.html"));
+
+  assert.throws(() => packagePlugin(root), /Missing build artifact: dist\/index.html/);
+  assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/index.html"), "utf8"), "dist/index.html");
+});
+
+test("repackaging removes obsolete files and copies the new build", () => {
+  const output = packagePlugin(root);
+  write(".output/project-intel/extensions/project-intel/dist/assets/obsolete.js");
+  write("dist/assets/app.js", "new build");
+
+  assert.equal(packagePlugin(root), output);
+  assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/assets/app.js"), "utf8"), "new build");
+  assert.equal(existsSync(path.join(output, "extensions/project-intel/dist/assets/obsolete.js")), false);
+});
