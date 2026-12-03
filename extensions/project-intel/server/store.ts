@@ -1,0 +1,215 @@
+// Durable data for Project Intel. Everything lives under DATA_DIR so the user can
+// inspect it; the chat agent writes snapshots, the canvas writes config + triage state.
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { ItemOverride, Priority, Project, ProjectsConfig, Snapshot, StateFile, UserState } from "../shared/types.ts";
+
+export const DATA_DIR =
+  process.env.PROJECT_INTEL_DATA ?? path.join(os.homedir(), "Documents", "CopilotAutomations", "project-intel");
+
+// intel-config.json is the canvas's config. projects.json belongs to the legacy
+// Search-ProjectIntel.ps1 script (array of {name, shortName, context, channels}); we
+// only read it to seed, never write it.
+const PROJECTS_FILE = path.join(DATA_DIR, "intel-config.json");
+const LEGACY_PROJECTS_FILE = path.join(DATA_DIR, "projects.json");
+export const LEGACY_SCRIPT = path.join(DATA_DIR, "Search-ProjectIntel.ps1");
+const STATE_FILE = path.join(DATA_DIR, "state.json");
+export const SNAPSHOT_DIR = path.join(DATA_DIR, "snapshots");
+export const DIGEST_DIR = path.join(DATA_DIR, "digests");
+
+const PALETTE = ["#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ea580c", "#16a34a", "#0891b2", "#ca8a04"];
+
+const SEED: ProjectsConfig = {
+  me: { name: "", aliases: [] },
+  projects: [],
+};
+
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  if (!existsSync(file)) return fallback;
+  try {
+    return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(file: string, data: unknown): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  renameSync(tmp, file);
+}
+
+export function ensureDataDir(): void {
+  mkdirSync(SNAPSHOT_DIR, { recursive: true });
+  mkdirSync(DIGEST_DIR, { recursive: true });
+  if (!existsSync(PROJECTS_FILE)) writeJson(PROJECTS_FILE, seedFromLegacy());
+  if (!existsSync(STATE_FILE)) writeJson(STATE_FILE, { items: {}, refresh: null } satisfies StateFile);
+}
+
+interface LegacyProject { name?: string; shortName?: string; context?: string; channels?: string[] }
+
+// Prefer the legacy script's project list so ids line up with its -Only names and digest files.
+function seedFromLegacy(): ProjectsConfig {
+  const legacy = readJson<LegacyProject[] | null>(LEGACY_PROJECTS_FILE, null);
+  if (!Array.isArray(legacy) || !legacy.length) return SEED;
+  return {
+    me: SEED.me,
+    projects: legacy.map((l, i) => {
+      const id = l.shortName || slugify(l.name ?? `project-${i}`);
+      return {
+        id,
+        name: l.name || id,
+        description: l.context,
+        keywords: [],
+        channels: l.channels ?? [],
+        lookbackDays: 14,
+        color: PALETTE[i % PALETTE.length],
+        active: true,
+      };
+    }),
+  };
+}
+
+export function slugify(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "project";
+}
+
+export function readConfig(): ProjectsConfig {
+  const cfg = readJson<ProjectsConfig>(PROJECTS_FILE, SEED);
+  cfg.me ??= SEED.me;
+  cfg.projects = (cfg.projects ?? []).map((p, i) => normalizeProject(p, i));
+  return cfg;
+}
+
+function normalizeProject(p: Partial<Project>, i: number): Project {
+  return {
+    id: p.id || slugify(p.name ?? `project-${i}`),
+    name: p.name ?? p.id ?? `Project ${i + 1}`,
+    description: p.description,
+    keywords: p.keywords ?? [],
+    channels: p.channels ?? [],
+    people: p.people ?? [],
+    adoHints: p.adoHints,
+    lookbackDays: p.lookbackDays ?? 14,
+    color: p.color ?? PALETTE[i % PALETTE.length],
+    active: p.active ?? true,
+  };
+}
+
+export function writeConfig(cfg: ProjectsConfig): ProjectsConfig {
+  const seen = new Set<string>();
+  const projects = cfg.projects.map((p, i) => {
+    const n = normalizeProject(p, i);
+    while (seen.has(n.id)) n.id = `${n.id}-x`;
+    seen.add(n.id);
+    return n;
+  });
+  const next = { me: cfg.me ?? SEED.me, projects };
+  writeJson(PROJECTS_FILE, next);
+  return next;
+}
+
+export function upsertProject(p: Partial<Project> & { name: string }): Project {
+  const cfg = readConfig();
+  const id = p.id || slugify(p.name);
+  const idx = cfg.projects.findIndex((x) => x.id === id);
+  const merged = { ...(idx >= 0 ? cfg.projects[idx] : {}), ...p, id } as Project;
+  if (idx >= 0) cfg.projects[idx] = merged;
+  else cfg.projects.push({ ...merged, color: merged.color ?? PALETTE[cfg.projects.length % PALETTE.length] });
+  return writeConfig(cfg).projects.find((x) => x.id === id)!;
+}
+
+export function snapshotPath(projectId: string, date: string): string {
+  return path.join(SNAPSHOT_DIR, projectId, `${date}.json`);
+}
+
+export function snapshotDates(projectId: string): string[] {
+  const dir = path.join(SNAPSHOT_DIR, projectId);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+    .map((f) => f.slice(0, -5))
+    .sort()
+    .reverse();
+}
+
+const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+export function readSnapshot(projectId: string, date: string): Snapshot | null {
+  const raw = readJson<Partial<Snapshot> | null>(snapshotPath(projectId, date), null);
+  if (!raw) return null;
+  return {
+    projectId,
+    generatedAt: raw.generatedAt ?? `${date}T00:00:00`,
+    windowDays: raw.windowDays,
+    summary: raw.summary ?? "",
+    health: raw.health ?? "unknown",
+    healthReason: raw.healthReason,
+    changes: arr(raw.changes),
+    items: arr<Snapshot["items"][number]>(raw.items).filter((i) => i && i.id && i.title),
+    backlog: arr<Snapshot["backlog"][number]>(raw.backlog).filter((b) => b && b.id && b.title),
+    stakeholders: arr(raw.stakeholders),
+    sources: arr(raw.sources),
+    workItems: arr(raw.workItems),
+  };
+}
+
+export function latestSnapshots(projectId: string): { latest: Snapshot | null; previous: Snapshot | null; dates: string[] } {
+  const dates = snapshotDates(projectId);
+  return {
+    latest: dates[0] ? readSnapshot(projectId, dates[0]) : null,
+    previous: dates[1] ? readSnapshot(projectId, dates[1]) : null,
+    dates,
+  };
+}
+
+export function readState(): StateFile {
+  const s = readJson<StateFile>(STATE_FILE, { items: {}, refresh: null });
+  s.items ??= {};
+  s.refreshes ??= {};
+  if (s.refresh) {
+    for (const projectId of s.refresh.projectIds) s.refreshes[projectId] ??= s.refresh.at;
+    s.refresh = null;
+  }
+  return s;
+}
+
+export function setItemState(key: string, state: UserState | null, until?: string): ItemOverride | null {
+  const s = readState();
+  if (!state) delete s.items[key];
+  else s.items[key] = { state, until, at: new Date().toISOString() };
+  writeJson(STATE_FILE, s);
+  return s.items[key] ?? null;
+}
+
+export function markRefresh(projectIds: string[]): string {
+  const s = readState();
+  const at = new Date().toISOString();
+  for (const projectId of projectIds) s.refreshes![projectId] = at;
+  writeJson(STATE_FILE, s);
+  return at;
+}
+
+export function saveItemOrder(key: string, priority: Priority, family: "items" | "backlog", order: string[]): void {
+  const s = readState();
+  s.priorities ??= {};
+  s.priorities[key] = priority;
+  s.order ??= {};
+  s.order[family] = order;
+  writeJson(STATE_FILE, s);
+}
+
+export function clearRefresh(projectIds: string[], at: string): void {
+  const s = readState();
+  for (const projectId of projectIds) {
+    if (s.refreshes?.[projectId] === at) delete s.refreshes[projectId];
+  }
+  writeJson(STATE_FILE, s);
+}
