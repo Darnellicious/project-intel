@@ -167,15 +167,15 @@ def validate(data, project, previous=None):
             current = {item.get("id"): item for item in lists["items"]
                        if isinstance(item.get("id"), str)}
             for old in previous["items"]:
-                if old.get("status") in ("open", "in-progress", "blocked") or (
-                    old.get("kind") == "action" and old.get("status") == "done"
+                status = old.get("status", "open")
+                if status in ("open", "in-progress", "blocked") or (
+                    old.get("kind") == "action" and status == "done"
                 ):
                     if not isinstance(old.get("id"), str) or old["id"] not in item_ids:
                         errors.append("Previously tracked item missing; preserve identity/status explicitly")
                 item_id = old.get("id")
                 if not isinstance(item_id, str) or item_id not in current:
                     continue
-                status = old.get("status")
                 if status in ("open", "in-progress", "blocked", "done") and (
                     current[item_id].get("status") != status
                 ):

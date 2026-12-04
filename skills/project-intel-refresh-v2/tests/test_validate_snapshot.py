@@ -81,6 +81,19 @@ class ReconciliationTests(unittest.TestCase):
         self.assertIn("Change references an unknown item id",
                       validate(self.candidate, "p", self.previous)["errors"])
 
+    def test_omitted_previous_status_is_open(self):
+        del self.previous["items"][0]["status"]
+        self.assertEqual(validate(self.candidate, "p", self.previous)["status"], "passed")
+        self.candidate["items"][0]["status"] = "done"
+        self.assertIn("Status transition requires a cited change for item: i",
+                      validate(self.candidate, "p", self.previous)["errors"])
+        self.change("done", "Answered")
+        self.assertEqual(validate(self.candidate, "p", self.previous)["status"], "passed")
+        self.candidate["items"] = []
+        self.candidate["changes"] = []
+        self.assertIn("Previously tracked item missing; preserve identity/status explicitly",
+                      validate(self.candidate, "p", self.previous)["errors"])
+
     def test_partial_or_ambiguous_evidence_preserves_open_status(self):
         for evidence in ("Acknowledgement only", "Unrelated reply", "Closed without merge",
                          "Source unavailable; current status unverified"):

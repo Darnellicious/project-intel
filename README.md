@@ -16,7 +16,7 @@ The plugin includes connection definitions for the hosted WorkIQ and Azure DevOp
 
 ## MCP connections
 
-The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` toolset and read-only filtering. Specify the organization in each Azure DevOps tool call. These filters limit the Azure DevOps tools exposed by this connection; they do not grant permissions. WorkIQ can expose other operations, so the refresh's read-only rule still applies.
+The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and read-only filtering. Specify the organization in each Azure DevOps tool call. These filters limit the Azure DevOps tools exposed by this connection; they do not grant permissions. WorkIQ can expose other operations, so the refresh's read-only rule still applies.
 
 The host must support the relevant HTTP MCP and OAuth settings, and each user must sign in and have the required service permissions, licensing, and tenant consent. WorkIQ's OAuth fields are host-specific; Claude Code and other hosts require separate verification. If the host already supplies either server, avoid duplicate connections. Installing this plugin or discovering a server does not prove authentication or source access. An SDK-owned session may have a different plugin and MCP configuration; verify its connections separately.
 

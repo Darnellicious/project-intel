@@ -14,7 +14,7 @@ test("declares hosted WorkIQ and read-only Azure DevOps refresh connections", ()
   assert.equal(new URL(config.mcpServers.workiq.url).protocol, "https:");
   assert.equal(config.mcpServers.ado.type, "http");
   assert.equal(new URL(config.mcpServers.ado.url).protocol, "https:");
-  assert.equal(config.mcpServers.ado.headers["X-MCP-Toolsets"], "wit");
+  assert.equal(config.mcpServers.ado.headers["X-MCP-Toolsets"], "wit,repos");
   assert.equal(config.mcpServers.ado.headers["X-MCP-Readonly"], "true");
 });
 
