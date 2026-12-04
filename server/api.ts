@@ -13,6 +13,7 @@ export interface ApiContext {
 }
 
 const USER_STATES = new Set<UserState>(["pinned", "snoozed", "done", "dismissed"]);
+const refreshReservations = new Set<string>();
 
 async function readBody<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
@@ -26,18 +27,22 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
   const targets = projectIds?.length ? active.filter((p) => projectIds.includes(p.id)) : active;
   if (!targets.length) throw new Error("No matching active projects to refresh.");
   const refreshing = new Set(buildOverview().projects.filter((p) => p.refreshing).map((p) => p.id));
-  const conflicts = targets.filter((p) => refreshing.has(p.id)).map((p) => p.name);
+  const conflicts = targets.filter((p) => refreshing.has(p.id) || refreshReservations.has(p.id)).map((p) => p.name);
   if (conflicts.length) throw new Error(`Already refreshing: ${conflicts.join(", ")}`);
 
   const ids = targets.map((p) => p.id);
-  const at = markRefresh(ids);
+  for (const id of ids) refreshReservations.add(id);
   const date = today();
+  let at: string | undefined;
   try {
+    at = markRefresh(ids);
     const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook, date), { kind: "refresh", projectIds: ids, date });
     if (result !== undefined) clearRefresh(ids, at);
   } catch (err) {
-    clearRefresh(ids, at);
+    if (at) clearRefresh(ids, at);
     throw err;
+  } finally {
+    for (const id of ids) refreshReservations.delete(id);
   }
   return targets.map((p) => p.id);
 }

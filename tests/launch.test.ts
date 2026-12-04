@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,20 @@ const { createStandaloneAgent } = await import("../server/standalone-agent.ts");
 ensureDataDir();
 writeConfig({ me: { name: "", aliases: [] }, projects: [{ id: "p", name: "Project", keywords: [], channels: [], active: true }] });
 after(() => rmSync(dir, { recursive: true, force: true }));
+
+function candidatePath(prompt: string, id = "p"): string {
+  const line = prompt.split(/\r?\n/).find((entry) => entry.startsWith(`Candidate snapshot for ${id}: `));
+  const file = line?.match(/`([^`]+)`/)?.[1];
+  assert.ok(file, `missing staged candidate path for ${id}`);
+  return file;
+}
+
+function validSnapshot(projectId: string, generatedAt = new Date().toISOString()) {
+  return {
+    projectId, generatedAt, windowDays: 14, summary: "Project summary", health: "green",
+    healthReason: "On track", changes: [], items: [], backlog: [], stakeholders: [], sources: [], workItems: [],
+  };
+}
 
 async function withServer(dispatch: import("../server/api.ts").ApiContext["dispatch"], fn: (url: string) => Promise<void>) {
   const instance = { instanceId: `test-${Math.random()}`, server: null, url: null };
@@ -61,13 +75,9 @@ test("standalone requires agent success and a newly written snapshot", async () 
 
   const agent = createStandaloneAgent(root, async (_root, prompt) => {
     assert.match(prompt, /authentication.*MCP/);
-    const file = snapshotPath("p", today());
+    const file = candidatePath(prompt);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({
-      projectId: "p", generatedAt: new Date().toISOString(), windowDays: 14,
-      summary: "Project summary", health: "green", healthReason: "On track",
-      changes: [], items: [], backlog: [], stakeholders: [], sources: [], workItems: [],
-    }));
+    writeFileSync(file, JSON.stringify(validSnapshot("p")));
     return "Complete\nPROJECT_INTEL_REFRESH_OK";
   });
   await withServer(agent.dispatch, async (url) => {
@@ -80,13 +90,42 @@ test("standalone requires agent success and a newly written snapshot", async () 
 test("invalid snapshot restores the previous file", async () => {
   const file = snapshotPath("p", today());
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, "previous snapshot");
-  const agent = createStandaloneAgent(root, async () => {
-    writeFileSync(file, JSON.stringify({ projectId: "p", generatedAt: new Date().toISOString() }));
+  const previous = JSON.stringify({ projectId: "p", items: [] });
+  writeFileSync(file, previous);
+  const agent = createStandaloneAgent(root, async (_root, prompt) => {
+    writeFileSync(candidatePath(prompt), JSON.stringify({ projectId: "p", generatedAt: new Date().toISOString() }));
     return "PROJECT_INTEL_REFRESH_OK";
   });
   await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Snapshot validation failed/);
-  assert.equal(readFileSync(file, "utf8"), "previous snapshot");
+  assert.equal(readFileSync(file, "utf8"), previous);
+});
+
+test("refresh validates candidates against the previous snapshot and retains unresolved items", async () => {
+  const file = snapshotPath("p", today());
+  mkdirSync(path.dirname(file), { recursive: true });
+  const previous = JSON.stringify({ projectId: "p", items: [{ id: "still-open", status: "open" }] });
+  writeFileSync(file, previous);
+  const agent = createStandaloneAgent(root, async (_root, prompt) => {
+    writeFileSync(candidatePath(prompt), JSON.stringify(validSnapshot("p")));
+    return "PROJECT_INTEL_REFRESH_OK";
+  });
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Previously open item missing/);
+  assert.equal(readFileSync(file, "utf8"), previous);
+});
+
+test("all requested candidates validate before any snapshot is published", async () => {
+  const pFile = snapshotPath("p", today());
+  const original = JSON.stringify({ projectId: "p", items: [] });
+  mkdirSync(path.dirname(pFile), { recursive: true });
+  writeFileSync(pFile, original);
+  const agent = createStandaloneAgent(root, async (_root, prompt) => {
+    writeFileSync(candidatePath(prompt, "p"), JSON.stringify(validSnapshot("p")));
+    writeFileSync(candidatePath(prompt, "q"), JSON.stringify({ ...validSnapshot("q"), unexpected: true }));
+    return "PROJECT_INTEL_REFRESH_OK";
+  });
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p", "q"] }), /Snapshot validation failed/);
+  assert.equal(readFileSync(pFile, "utf8"), original);
+  assert.equal(existsSync(snapshotPath("q", today())), false);
 });
 
 test("standalone rejects overlapping refreshes until the first agent settles", async () => {
@@ -102,14 +141,10 @@ test("standalone rejects overlapping refreshes until the first agent settles", a
 
 test("standalone validates the date captured when the refresh was dispatched", async () => {
   const date = "2020-01-01";
-  const agent = createStandaloneAgent(root, async () => {
-    const file = snapshotPath("p", date);
+  const agent = createStandaloneAgent(root, async (_root, prompt) => {
+    const file = candidatePath(prompt);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({
-      projectId: "p", generatedAt: new Date().toISOString(), windowDays: 14,
-      summary: "Project summary", health: "green", healthReason: "On track",
-      changes: [], items: [], backlog: [], stakeholders: [], sources: [], workItems: [],
-    }));
+    writeFileSync(file, JSON.stringify(validSnapshot("p")));
     return "PROJECT_INTEL_REFRESH_OK";
   });
   assert.match((await agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"], date }))!, /PROJECT_INTEL_REFRESH_OK/);

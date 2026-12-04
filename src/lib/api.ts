@@ -54,11 +54,43 @@ export function useRefresh() {
 }
 
 export function useFollowUp() {
-  return useMutation({ mutationFn: (key: string) => req<{ output?: string }>("POST", "/api/follow-up", { key }) });
+  return useDraftRequest("/api/follow-up");
 }
 
 export function useBacklogDraft() {
-  return useMutation({ mutationFn: (key: string) => req<{ output?: string }>("POST", "/api/backlog-draft", { key }) });
+  return useDraftRequest("/api/backlog-draft");
+}
+
+export interface DraftStatus {
+  state: "pending" | "complete" | "error";
+  output?: string;
+  error?: string;
+}
+
+const draftQueryKey = (key: string) => ["draft-status", key] as const;
+
+function useDraftRequest(endpoint: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => req<{ output?: string }>("POST", endpoint, { key }),
+    onMutate: (key) => qc.setQueryData<DraftStatus>(draftQueryKey(key), { state: "pending" }),
+    onSuccess: (result, key) => qc.setQueryData<DraftStatus>(draftQueryKey(key), { state: "complete", output: result.output }),
+    onError: (error, key) => qc.setQueryData<DraftStatus>(draftQueryKey(key), { state: "error", error: error.message }),
+  });
+}
+
+export function useDraftStatus(key: string) {
+  return useQuery<DraftStatus>({
+    queryKey: draftQueryKey(key),
+    queryFn: async () => ({ state: "complete" }),
+    enabled: false,
+    gcTime: Infinity,
+  }).data;
+}
+
+export function useClearDraft() {
+  const qc = useQueryClient();
+  return (key: string) => qc.removeQueries({ queryKey: draftQueryKey(key), exact: true });
 }
 
 export function useSaveConfig() {

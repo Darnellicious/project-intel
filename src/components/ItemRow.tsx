@@ -1,9 +1,8 @@
 import clsx from "clsx";
-import { useState } from "react";
 import { Check, Clock, MessageSquareReply, Pin, PinOff, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import type { ScoredItem } from "../../shared/types.ts";
-import { useFollowUp, useSetItemState } from "../lib/api.ts";
+import { useClearDraft, useDraftStatus, useFollowUp, useSetItemState } from "../lib/api.ts";
 import { addDays, dueLabel } from "../lib/format.ts";
 import { KindBadge, PriorityBadge, ProjectTag, SourceLinks } from "./Badges.tsx";
 import { useToast } from "./Toast.tsx";
@@ -11,8 +10,9 @@ import { useToast } from "./Toast.tsx";
 export function ItemRow({ item, showProject = true, reorderControls }: { item: ScoredItem; showProject?: boolean; reorderControls?: React.ReactNode }) {
   const setState = useSetItemState();
   const followUp = useFollowUp();
+  const draft = useDraftStatus(item.key);
+  const clearDraft = useClearDraft();
   const toast = useToast();
-  const [response, setResponse] = useState("");
   const due = dueLabel(item.due);
   const ov = item.override;
   const pinned = ov?.state === "pinned";
@@ -71,13 +71,23 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
           <IconBtn title="Dismiss (not relevant)" onClick={() => set("dismissed", undefined, "Dismissed")}><X /></IconBtn>
           <IconBtn
             title="Ask Copilot to draft a follow-up"
-            disabled={followUp.isPending}
-            onClick={() => followUp.mutate(item.key, { onSuccess: (r) => r.output ? setResponse(r.output) : toast("Follow-up request sent to chat"), onError: (e) => toast(e.message, "err") })}
+            disabled={draft?.state === "pending"}
+            onClick={() => followUp.mutate(item.key)}
           >
             <MessageSquareReply />
           </IconBtn>
         </div>
-        {response && <div className="mt-3"><button type="button" className="btn" onClick={() => setResponse("")}>Close draft</button><pre className="mt-2 whitespace-pre-wrap text-sm">{response}</pre></div>}
+        {draft?.state === "pending" && <div className="mt-3 text-sm text-muted">Drafting follow-up…</div>}
+        {draft && draft.state !== "pending" && (
+          <div className="mt-3">
+            <button type="button" className="btn" onClick={() => clearDraft(item.key)}>Close draft</button>
+            {draft.state === "error"
+              ? <p role="alert" className="mt-2 text-sm text-red-600">{draft.error}</p>
+              : draft.output
+                ? <pre className="mt-2 whitespace-pre-wrap text-sm">{draft.output}</pre>
+                : <p className="mt-2 text-sm text-muted">Follow-up request sent to chat.</p>}
+          </div>
+        )}
       </div>
     </div>
   );
