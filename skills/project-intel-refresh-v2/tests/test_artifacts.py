@@ -52,9 +52,10 @@ class ArtifactTests(unittest.TestCase):
         self.assertNotEqual(url_identity("https://example.org/#"), url_identity("https://example.org/"))
 
     def test_reject_unsafe_and_secret_links(self):
-        for url in ("javascript:alert(1)", "******example.org/doc",
+        for url in ("javascript:alert(1)", "https://" + "user" + ":" + "password" + "@example.org/doc",
                     "https://example.org/doc?access_token=secret", "https://example.org/?%73%69%67=abc",
                     "https://example.org/#access_token=abc", "https://example.org/?X-Amz-Signature=abc",
+                    "https://example.org/?authkey=abc", "https://example.org/?key=abc",
                     "https://example.org/\\@evil.org", "https://example.org/a b"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 merge(candidate(url))
@@ -81,6 +82,16 @@ class ArtifactTests(unittest.TestCase):
         broken = merge(candidate())
         broken["artifacts"][0]["url"] = "javascript:alert(1)"
         self.assertEqual(validate(broken, "p")["status"], "failed")
+
+    def test_validation_enforces_retention_and_source_safety(self):
+        previous = merge(candidate())
+        next_run = candidate()
+        next_run["artifacts"] = []
+        self.assertEqual(validate(next_run, "p", previous)["status"], "failed")
+        previous["artifacts"][0]["discoveries"] = []
+        self.assertEqual(validate(next_run, "p", previous)["status"], "failed")
+        next_run["sources"][0]["url"] = "https://example.org/?authkey=abc"
+        self.assertEqual(validate(next_run, "p")["status"], "failed")
 
     def test_file_round_trip_and_failed_merge_preserves_candidate(self):
         with tempfile.TemporaryDirectory() as directory:

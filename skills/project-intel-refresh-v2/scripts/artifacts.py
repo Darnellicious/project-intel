@@ -11,8 +11,8 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 SECRET = re.compile(
     r"(?:^|[^a-z0-9])(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|"
-    r"api[_-]?key|apikey|password|passwd|secret|sig|signature|authorization|"
-    r"credential|code|s(?:e|p|r|v|ig|koid|ktid|kt|ke|ks|kv)|x-amz-[a-z-]+|x-goog-[a-z-]+)"
+    r"api[_-]?key|apikey|auth[_-]?key|key|password|passwd|secret|sig|signature|authorization|"
+    r"credential|code|session[_-]?(?:id|key|token)|s(?:e|p|r|v|ig|koid|ktid|kt|ke|ks|kv)|x-amz-[a-z-]+|x-goog-[a-z-]+)"
     r"\s*=", re.I
 )
 BEARER = re.compile(r"(?:\bbearer\s+|eyJ[a-zA-Z0-9_-]{10,}\.eyJ|gh[pousr]_[a-zA-Z0-9]{20,})", re.I)

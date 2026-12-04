@@ -35,6 +35,7 @@ Write a candidate to a separate staging file, then run from this skill's directo
 
 ```powershell
 python scripts\artifacts.py "$candidatePath" --previous "$previousPath"
+if ($LASTEXITCODE -ne 0) { throw "Artifact merge failed; do not publish" }
 python scripts\validate_snapshot.py "$candidatePath" --project "$projectId" --previous "$previousPath"
 ```
 

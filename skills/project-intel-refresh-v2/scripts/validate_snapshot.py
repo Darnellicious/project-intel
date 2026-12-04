@@ -97,6 +97,7 @@ def validate(data, project, previous=None):
             warnings.append("Source URL unavailable; verify coverage explanation: " + str(source.get("id")))
             continue
         try:
+            url_identity(url)
             parsed = urlsplit(url) if isinstance(url, str) else None
             valid = (
                 parsed is not None and parsed.scheme in ("http", "https")
@@ -193,6 +194,26 @@ def validate(data, project, previous=None):
                 if old.get("status") in ("open", "in-progress", "blocked"):
                     if not isinstance(old.get("id"), str) or old["id"] not in item_ids:
                         errors.append("Previously open item missing; preserve identity/status explicitly")
+        if isinstance(previous, dict) and previous.get("projectId") == project:
+            try:
+                old_artifacts = previous.get("artifacts", [])
+                if not isinstance(old_artifacts, list) or not isinstance(artifacts, list):
+                    raise ValueError("artifacts must be arrays")
+                current = {url_identity(a["url"]): a for a in artifacts}
+                for old in old_artifacts:
+                    old_key = url_identity(old["url"])
+                    old_discoveries = old["discoveries"]
+                    if not isinstance(old_discoveries, list) or not old_discoveries:
+                        raise ValueError("previous artifact requires discoveries")
+                    for discovery in old_discoveries:
+                        check_source(discovery["source"])
+                        timestamp = discovery["discoveredAt"]
+                        if not isinstance(timestamp, str) or datetime.fromisoformat(timestamp.replace("Z", "+00:00")).utcoffset() is None:
+                            raise ValueError("invalid previous discovery time")
+                    if old_key not in current or any(d not in current[old_key]["discoveries"] for d in old_discoveries):
+                        raise ValueError("previous artifact or discovery missing")
+            except (TypeError, ValueError, KeyError) as error:
+                errors.append("Artifact retention check failed: " + str(error))
     return {"status": "failed" if errors else "passed", "errors": errors, "warnings": warnings}
 
 
