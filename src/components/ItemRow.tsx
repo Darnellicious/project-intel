@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { useState } from "react";
 import { Check, Clock, MessageSquareReply, Pin, PinOff, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import type { ScoredItem } from "../../shared/types.ts";
@@ -11,6 +12,7 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
   const setState = useSetItemState();
   const followUp = useFollowUp();
   const toast = useToast();
+  const [response, setResponse] = useState("");
   const due = dueLabel(item.due);
   const ov = item.override;
   const pinned = ov?.state === "pinned";
@@ -69,19 +71,21 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
           <IconBtn title="Dismiss (not relevant)" onClick={() => set("dismissed", undefined, "Dismissed")}><X /></IconBtn>
           <IconBtn
             title="Ask Copilot to draft a follow-up"
-            onClick={() => followUp.mutate(item.key, { onSuccess: () => toast("Follow-up request sent to chat"), onError: (e) => toast(e.message, "err") })}
+            disabled={followUp.isPending}
+            onClick={() => followUp.mutate(item.key, { onSuccess: (r) => r.output ? setResponse(r.output) : toast("Follow-up request sent to chat"), onError: (e) => toast(e.message, "err") })}
           >
             <MessageSquareReply />
           </IconBtn>
         </div>
+        {response && <div className="mt-3"><button type="button" className="btn" onClick={() => setResponse("")}>Close draft</button><pre className="mt-2 whitespace-pre-wrap text-sm">{response}</pre></div>}
       </div>
     </div>
   );
 }
 
-export function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+export function IconBtn({ title, onClick, children, disabled }: { title: string; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
   return (
-    <button type="button" title={title} aria-label={title} onClick={onClick} className="icon-btn">
+    <button type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled} className="icon-btn">
       {children}
     </button>
   );

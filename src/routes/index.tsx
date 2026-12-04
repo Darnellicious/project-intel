@@ -165,7 +165,7 @@ function ProjectHealthCard({ p, selected, onSelect }: { p: ProjectCard; selected
           title={`Refresh ${p.name}`}
           disabled={refresh.isPending || p.refreshing}
           onClick={() =>
-            refresh.mutate([p.id], { onSuccess: () => toast(`Refresh for ${p.name} sent to chat`), onError: (e) => toast(e.message, "err") })
+            refresh.mutate([p.id], { onSuccess: () => toast(`Refresh requested for ${p.name}`), onError: (e) => toast(e.message, "err") })
           }
         >
           <RefreshCw className={p.refreshing ? "spin" : ""} />
@@ -205,14 +205,14 @@ function EmptyState({ hasProjects }: { hasProjects: boolean }) {
       {hasProjects ? (
         <>
           <p className="max-w-md text-sm text-muted">
-            Refresh asks Copilot (in chat) to mine your email, Teams chats &amp; channels, meetings, SharePoint and ADO for each project,
+            Refresh asks Copilot to mine your email, Teams chats &amp; channels, meetings, SharePoint and ADO for each project,
             then writes a snapshot this dashboard prioritizes.
           </p>
           <button
             type="button"
             className="btn btn-primary"
             disabled={refresh.isPending}
-            onClick={() => refresh.mutate(undefined, { onSuccess: () => toast("Refresh dispatched to chat"), onError: (e) => toast(e.message, "err") })}
+            onClick={() => refresh.mutate(undefined, { onSuccess: () => toast("Refresh requested"), onError: (e) => toast(e.message, "err") })}
           >
             <RefreshCw /> Refresh now
           </button>

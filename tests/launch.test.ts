@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const dir = mkdtempSync(path.join(tmpdir(), "project-intel-launch-"));
+process.env.PROJECT_INTEL_DATA = dir;
+const { ensureDataDir, readState, snapshotPath, today, writeConfig } = await import("../server/store.ts");
+const { startServer, stopInstance } = await import("../server/server.ts");
+const { createStandaloneAgent } = await import("../server/standalone-agent.ts");
+ensureDataDir();
+writeConfig({ me: { name: "", aliases: [] }, projects: [{ id: "p", name: "Project", keywords: [], channels: [], active: true }] });
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+async function withServer(dispatch: import("../server/api.ts").ApiContext["dispatch"], fn: (url: string) => Promise<void>) {
+  const instance = { instanceId: `test-${Math.random()}`, server: null, url: null };
+  await startServer(instance, { distDir: dir, playbook: "playbook", dispatch });
+  try { await fn(instance.url!); } finally { await stopInstance(instance); }
+}
+
+async function refresh(url: string) {
+  return fetch(`${url}api/refresh`, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(url).origin },
+    body: JSON.stringify({ projectIds: ["p"] }),
+  });
+}
+
+test("canvas-style dispatch sends the shared refresh prompt and retains the marker", async () => {
+  let prompt = "";
+  await withServer(async (message) => { prompt = message; }, async (url) => {
+    const res = await refresh(url);
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).projectIds, ["p"]);
+    assert.match(prompt, /playbook/);
+    assert.ok(readState().refreshes?.p);
+  });
+  const { clearRefresh } = await import("../server/store.ts");
+  clearRefresh(["p"], readState().refreshes!.p);
+});
+
+test("failed agent dispatch returns an actionable error and clears refresh state", async () => {
+  await withServer(async () => { throw new Error("Sign in and configure WorkIQ MCP"); }, async (url) => {
+    const res = await refresh(url);
+    assert.equal(res.status, 500);
+    assert.match((await res.json()).error, /sign in.*WorkIQ MCP/i);
+    assert.equal(readState().refreshes?.p, undefined);
+  });
+});
+
+test("standalone requires agent success and a newly written snapshot", async () => {
+  const missing = createStandaloneAgent(dir, async () => "PROJECT_INTEL_REFRESH_OK");
+  await withServer(missing.dispatch, async (url) => {
+    const res = await refresh(url);
+    assert.equal(res.status, 500);
+    assert.match((await res.json()).error, /snapshot/);
+    assert.equal(readState().refreshes?.p, undefined);
+  });
+
+  const agent = createStandaloneAgent(dir, async (_root, prompt) => {
+    assert.match(prompt, /authentication.*MCP/);
+    const file = snapshotPath("p", today());
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ projectId: "p", generatedAt: new Date().toISOString() }));
+    return "Complete\nPROJECT_INTEL_REFRESH_OK";
+  });
+  await withServer(agent.dispatch, async (url) => {
+    const res = await refresh(url);
+    assert.equal(res.status, 200);
+    assert.equal(readState().refreshes?.p, undefined);
+  });
+});
+
+test("standalone rejects agent-reported source failures and returns draft output", async () => {
+  const agent = createStandaloneAgent(dir, async () => "WorkIQ authentication failed");
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /WorkIQ authentication failed/);
+  assert.equal(await agent.dispatch("draft", { kind: "draft" }), "WorkIQ authentication failed");
+});
+
+test("missing Copilot CLI reports how to install and authenticate it", async () => {
+  const oldPath = process.env.PATH;
+  process.env.PATH = dir;
+  try {
+    const agent = createStandaloneAgent(dir);
+    await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Install and sign in to Copilot CLI/);
+  } finally { process.env.PATH = oldPath; }
+});

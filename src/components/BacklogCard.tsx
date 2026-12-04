@@ -1,6 +1,7 @@
 import { Check, ClipboardList, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
+import { useState } from "react";
 import type { BacklogRow } from "../../shared/types.ts";
 import { useBacklogDraft, useSetItemState } from "../lib/api";
 import { PriorityBadge, ProjectTag, SourceLinks } from "./Badges";
@@ -11,6 +12,7 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
   const draft = useBacklogDraft();
   const setState = useSetItemState();
   const toast = useToast();
+  const [response, setResponse] = useState("");
   const st = row.override?.state;
   return (
     <div className={clsx("seg-card rounded-xl p-3.5", (st === "done" || st === "dismissed") && "opacity-55")}>
@@ -42,8 +44,9 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
           <button
             type="button"
             className="btn"
+            disabled={draft.isPending}
             title="Ask Copilot to draft this in Azure DevOps (it will confirm before creating anything)"
-            onClick={() => draft.mutate(row.key, { onSuccess: () => toast("Draft request sent to chat"), onError: (e) => toast(e.message, "err") })}
+            onClick={() => draft.mutate(row.key, { onSuccess: (r) => r.output ? setResponse(r.output) : toast("Draft request sent to chat"), onError: (e) => toast(e.message, "err") })}
           >
             <ClipboardList /> Draft in ADO
           </button>
@@ -56,6 +59,7 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
             </>
           )}
         </div>
+        {response && <div className="mt-3"><button type="button" className="btn" onClick={() => setResponse("")}>Close draft</button><pre className="mt-2 whitespace-pre-wrap text-sm">{response}</pre></div>}
       </div>
     </div>
   );

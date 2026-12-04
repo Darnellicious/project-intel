@@ -6,7 +6,7 @@ import path from "node:path";
 import type { ItemOverride, Priority, Project, ProjectsConfig, Snapshot, StateFile, UserState } from "../shared/types.ts";
 
 export const DATA_DIR =
-  process.env.PROJECT_INTEL_DATA ?? path.join(os.homedir(), "Documents", "CopilotAutomations", "project-intel");
+  path.resolve(process.env.PROJECT_INTEL_DATA ?? path.join(os.homedir(), "Documents", "CopilotAutomations", "project-intel"));
 
 // intel-config.json is the canvas's config. projects.json belongs to the legacy
 // Search-ProjectIntel.ps1 script (array of {name, shortName, context, channels}); we

@@ -8,7 +8,7 @@ import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../share
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
 
 export interface ApiContext {
-  dispatch: (message: string) => Promise<void>;
+  dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[] }) => Promise<string | void>;
   playbook: string;
 }
 
@@ -32,7 +32,8 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
   const ids = targets.map((p) => p.id);
   const at = markRefresh(ids);
   try {
-    await ctx.dispatch(refreshPrompt(targets, ctx.playbook));
+    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook), { kind: "refresh", projectIds: ids });
+    if (result !== undefined) clearRefresh(ids, at);
   } catch (err) {
     clearRefresh(ids, at);
     throw err;
@@ -109,8 +110,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
       const { key } = await readBody<{ key: string }>(req);
       const found = key ? findItem(key) : null;
       if (!found) return sendJson(res, 404, { error: "item not found" }), true;
-      await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow));
-      return sendJson(res, 200, { dispatched: true }), true;
+      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow), { kind: "draft" });
+      return sendJson(res, 200, { dispatched: true, output }), true;
     }
 
     sendJson(res, 404, { error: "unknown endpoint" });

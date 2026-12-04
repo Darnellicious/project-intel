@@ -54,11 +54,11 @@ export function useRefresh() {
 }
 
 export function useFollowUp() {
-  return useMutation({ mutationFn: (key: string) => req("POST", "/api/follow-up", { key }) });
+  return useMutation({ mutationFn: (key: string) => req<{ output?: string }>("POST", "/api/follow-up", { key }) });
 }
 
 export function useBacklogDraft() {
-  return useMutation({ mutationFn: (key: string) => req("POST", "/api/backlog-draft", { key }) });
+  return useMutation({ mutationFn: (key: string) => req<{ output?: string }>("POST", "/api/backlog-draft", { key }) });
 }
 
 export function useSaveConfig() {
