@@ -2,13 +2,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendJson } from "./respond.ts";
 import { buildBacklog, buildOverview, buildProjectDetail, findItem } from "./score.ts";
-import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, writeConfig } from "./store.ts";
+import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, today, writeConfig } from "./store.ts";
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
 import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
 
 export interface ApiContext {
-  dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[] }) => Promise<string | void>;
+  dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[]; date?: string }) => Promise<string | void>;
   playbook: string;
 }
 
@@ -31,8 +31,9 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
 
   const ids = targets.map((p) => p.id);
   const at = markRefresh(ids);
+  const date = today();
   try {
-    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook), { kind: "refresh", projectIds: ids });
+    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook, date), { kind: "refresh", projectIds: ids, date });
     if (result !== undefined) clearRefresh(ids, at);
   } catch (err) {
     clearRefresh(ids, at);

@@ -3,8 +3,7 @@ import path from "node:path";
 import type { BacklogRow, Project, ScoredItem } from "../shared/types.ts";
 import { DATA_DIR, latestSnapshots, snapshotPath, today } from "./store.ts";
 
-export function refreshPrompt(projects: Project[], playbook: string): string {
-  const date = today();
+export function refreshPrompt(projects: Project[], playbook: string, date = today()): string {
   const lines = projects.map((p) => {
     const { dates } = latestSnapshots(p.id);
     const prev = dates[0];

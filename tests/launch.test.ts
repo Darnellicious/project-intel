@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-launch-"));
+const root = fileURLToPath(new URL("..", import.meta.url));
 process.env.PROJECT_INTEL_DATA = dir;
 const { ensureDataDir, readState, snapshotPath, today, writeConfig } = await import("../server/store.ts");
 const { startServer, stopInstance } = await import("../server/server.ts");
@@ -49,7 +51,7 @@ test("failed agent dispatch returns an actionable error and clears refresh state
 });
 
 test("standalone requires agent success and a newly written snapshot", async () => {
-  const missing = createStandaloneAgent(dir, async () => "PROJECT_INTEL_REFRESH_OK");
+  const missing = createStandaloneAgent(root, async () => "PROJECT_INTEL_REFRESH_OK");
   await withServer(missing.dispatch, async (url) => {
     const res = await refresh(url);
     assert.equal(res.status, 500);
@@ -57,11 +59,15 @@ test("standalone requires agent success and a newly written snapshot", async () 
     assert.equal(readState().refreshes?.p, undefined);
   });
 
-  const agent = createStandaloneAgent(dir, async (_root, prompt) => {
+  const agent = createStandaloneAgent(root, async (_root, prompt) => {
     assert.match(prompt, /authentication.*MCP/);
     const file = snapshotPath("p", today());
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ projectId: "p", generatedAt: new Date().toISOString() }));
+    writeFileSync(file, JSON.stringify({
+      projectId: "p", generatedAt: new Date().toISOString(), windowDays: 14,
+      summary: "Project summary", health: "green", healthReason: "On track",
+      changes: [], items: [], backlog: [], stakeholders: [], sources: [], workItems: [],
+    }));
     return "Complete\nPROJECT_INTEL_REFRESH_OK";
   });
   await withServer(agent.dispatch, async (url) => {
@@ -69,6 +75,44 @@ test("standalone requires agent success and a newly written snapshot", async () 
     assert.equal(res.status, 200);
     assert.equal(readState().refreshes?.p, undefined);
   });
+});
+
+test("invalid snapshot restores the previous file", async () => {
+  const file = snapshotPath("p", today());
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "previous snapshot");
+  const agent = createStandaloneAgent(root, async () => {
+    writeFileSync(file, JSON.stringify({ projectId: "p", generatedAt: new Date().toISOString() }));
+    return "PROJECT_INTEL_REFRESH_OK";
+  });
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Snapshot validation failed/);
+  assert.equal(readFileSync(file, "utf8"), "previous snapshot");
+});
+
+test("standalone rejects overlapping refreshes until the first agent settles", async () => {
+  let release!: () => void;
+  const agent = createStandaloneAgent(root, () => new Promise((resolve) => {
+    release = () => resolve("source unavailable");
+  }));
+  const first = agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] });
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Already refreshing/);
+  release();
+  await assert.rejects(first, /source unavailable/);
+});
+
+test("standalone validates the date captured when the refresh was dispatched", async () => {
+  const date = "2020-01-01";
+  const agent = createStandaloneAgent(root, async () => {
+    const file = snapshotPath("p", date);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({
+      projectId: "p", generatedAt: new Date().toISOString(), windowDays: 14,
+      summary: "Project summary", health: "green", healthReason: "On track",
+      changes: [], items: [], backlog: [], stakeholders: [], sources: [], workItems: [],
+    }));
+    return "PROJECT_INTEL_REFRESH_OK";
+  });
+  assert.match((await agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"], date }))!, /PROJECT_INTEL_REFRESH_OK/);
 });
 
 test("standalone rejects agent-reported source failures and returns draft output", async () => {
