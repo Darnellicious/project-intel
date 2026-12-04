@@ -54,6 +54,7 @@ export interface Change {
   text: string;
   date?: string;
   sourceIds?: string[];
+  itemId?: string;
 }
 
 export interface BacklogCandidate {
