@@ -50,14 +50,14 @@ function RootLayout() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-xs text-white/75">
-          <span>{refreshing ? <span className="pulse-ring">Refreshing in chat…</span> : `Updated ${relTime(last)}`}</span>
+          <span>{refreshing || refresh.isPending ? <span className="pulse-ring">Refreshing…</span> : `Updated ${relTime(last)}`}</span>
           <button
             type="button"
             className="btn btn-header"
             disabled={refresh.isPending}
             onClick={() =>
               refresh.mutate(undefined, {
-                onSuccess: (r) => toast(`Refresh dispatched to chat for ${r.projectIds.length} project(s)`),
+                onSuccess: (r) => toast(`Refresh requested for ${r.projectIds.length} project(s)`),
                 onError: (e) => toast(e.message, "err"),
               })
             }

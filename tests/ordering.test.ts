@@ -8,7 +8,7 @@ import { applySavedOrder, moveRelative } from "../shared/ordering.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
-const { readState, setItemState, markRefresh } = await import("../server/store.ts");
+const { readState, setItemState, markRefresh, snapshotPath: getSnapshotPath, today } = await import("../server/store.ts");
 const { buildOverview, buildProjectDetail, buildBacklog, findItem } = await import("../server/score.ts");
 const { reorderItem, ReorderError } = await import("../server/reorder.ts");
 const { handleApi, requestRefresh } = await import("../server/api.ts");
@@ -148,6 +148,27 @@ test("refresh requests track projects independently and reject overlapping work"
   assert.equal(buildOverview().projects.find((project) => project.id === "q")?.refreshing, true);
   releaseFirst();
   assert.deepEqual(await first, ["p"]);
+});
+
+test("refresh reservations reject overlap even after a new snapshot clears the visible marker", async () => {
+  const file = getSnapshotPath("p", today());
+  let release!: () => void;
+  const first = requestRefresh({
+    playbook: "",
+    dispatch: async () => {
+      writeFileSync(file, JSON.stringify({ ...snapshot, generatedAt: new Date().toISOString() }));
+      await new Promise<void>((resolve) => { release = resolve; });
+    },
+  }, ["p"]);
+  try {
+    assert.equal(buildOverview().projects.find((project) => project.id === "p")?.refreshing, false);
+    await assert.rejects(requestRefresh({ playbook: "", dispatch: async () => undefined }, ["p"]), /Already refreshing/);
+    release();
+    await first;
+  } finally {
+    release();
+    rmSync(file, { force: true });
+  }
 });
 
 test("failed refresh dispatch rolls back only its own markers", async () => {

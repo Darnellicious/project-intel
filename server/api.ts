@@ -2,17 +2,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendJson } from "./respond.ts";
 import { buildBacklog, buildOverview, buildProjectDetail, findItem } from "./score.ts";
-import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, writeConfig } from "./store.ts";
+import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, today, writeConfig } from "./store.ts";
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
 import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
 
 export interface ApiContext {
-  dispatch: (message: string) => Promise<void>;
+  dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[]; date?: string }) => Promise<string | void>;
   playbook: string;
 }
 
 const USER_STATES = new Set<UserState>(["pinned", "snoozed", "done", "dismissed"]);
+const refreshReservations = new Set<string>();
 
 async function readBody<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
@@ -26,16 +27,22 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
   const targets = projectIds?.length ? active.filter((p) => projectIds.includes(p.id)) : active;
   if (!targets.length) throw new Error("No matching active projects to refresh.");
   const refreshing = new Set(buildOverview().projects.filter((p) => p.refreshing).map((p) => p.id));
-  const conflicts = targets.filter((p) => refreshing.has(p.id)).map((p) => p.name);
+  const conflicts = targets.filter((p) => refreshing.has(p.id) || refreshReservations.has(p.id)).map((p) => p.name);
   if (conflicts.length) throw new Error(`Already refreshing: ${conflicts.join(", ")}`);
 
   const ids = targets.map((p) => p.id);
-  const at = markRefresh(ids);
+  for (const id of ids) refreshReservations.add(id);
+  const date = today();
+  let at: string | undefined;
   try {
-    await ctx.dispatch(refreshPrompt(targets, ctx.playbook));
+    at = markRefresh(ids);
+    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook, date), { kind: "refresh", projectIds: ids, date });
+    if (result !== undefined) clearRefresh(ids, at);
   } catch (err) {
-    clearRefresh(ids, at);
+    if (at) clearRefresh(ids, at);
     throw err;
+  } finally {
+    for (const id of ids) refreshReservations.delete(id);
   }
   return targets.map((p) => p.id);
 }
@@ -109,8 +116,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
       const { key } = await readBody<{ key: string }>(req);
       const found = key ? findItem(key) : null;
       if (!found) return sendJson(res, 404, { error: "item not found" }), true;
-      await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow));
-      return sendJson(res, 200, { dispatched: true }), true;
+      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow), { kind: "draft" });
+      return sendJson(res, 200, { dispatched: true, output }), true;
     }
 
     sendJson(res, 404, { error: "unknown endpoint" });
