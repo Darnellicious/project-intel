@@ -149,6 +149,18 @@ a.src-chip:hover { color: var(--teal); border-color: var(--teal); }
 
 .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); }
 
+.notes-preview { overflow-wrap: anywhere; }
+.notes-preview > * + * { margin-top: .75em; }
+.notes-preview h1 { font-size: 1.5em; font-weight: 700; }
+.notes-preview h2 { font-size: 1.3em; font-weight: 700; }
+.notes-preview h3, .notes-preview h4, .notes-preview h5, .notes-preview h6 { font-weight: 700; }
+.notes-preview ul, .notes-preview ol { padding-left: 1.5em; }
+.notes-preview ul { list-style: disc; }
+.notes-preview ol { list-style: decimal; }
+.notes-preview a { color: var(--teal); text-decoration: underline; }
+.notes-preview pre { overflow-x: auto; padding: .75em; background: var(--color-surface); border-radius: 6px; }
+.notes-preview code { font-family: monospace; }
+
 .toast-card { background: var(--card-bg); color: var(--color-fg); border: 1px solid var(--color-line); }
 .toast-enter { animation: toast-in .22s cubic-bezier(.22,1,.36,1) both; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }

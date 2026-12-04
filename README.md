@@ -104,7 +104,9 @@ After loading in each intended host, confirm both skills appear, explicitly invo
 
 ## Data
 
-By default, the canvas keeps configuration, snapshots, digests, and triage state under `Documents\CopilotAutomations\project-intel` in the user's home directory. Set `PROJECT_INTEL_DATA` to use another directory. Existing data is not included in this repository.
+By default, the canvas keeps configuration, snapshots, digests, triage state, and project notes under `Documents\CopilotAutomations\project-intel` in the user's home directory. Set `PROJECT_INTEL_DATA` to use another directory. Existing data is not included in this repository.
+
+Project notes are saved as Markdown files in `notes/`, named by the SHA-256 hash of the stable project ID. They are separate from refresh-owned `snapshots/` and `digests/` and remain associated with the project when it is renamed.
 
 New configurations start without a name or projects; add them in the canvas settings. If a legacy `projects.json` exists in the data directory, its projects are imported on first initialization without modifying that file.
 
