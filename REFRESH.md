@@ -9,6 +9,7 @@ Data directory: given in the prompt (default `~\Documents\CopilotAutomations\pro
 - `intel-config.json` — the canvas's project list (id, name, description, keywords, channels, people, adoHints, lookbackDays) and `me` (the user).
 - `projects.json`, `queries.json`, `Search-ProjectIntel.ps1`, `output/` — the user's pre-existing WorkIQ intel script and its outputs. **Never edit `projects.json`/`queries.json`/the script.**
 - `snapshots/<projectId>/<YYYY-MM-DD>.json` — one structured snapshot per project per run. **You write these.**
+  Its optional `artifacts` array is the cumulative project resource collection; it is owned by the refresh, not the canvas or `state.json`.
 - `digests/<projectId>-digest-<YYYY-MM-DD>.md` — human-readable digest. **You write these.**
 - `digests/project-intel-summary-<YYYY-MM-DD>.md` — cross-project "what changed" + backlog candidates. **You write this.**
 - `state.json` — the user's pin/snooze/done overrides, manual priorities, and saved item/backlog order. **Never edit.**
@@ -64,6 +65,15 @@ duplicating.
 If WorkIQ errors, retry once with a narrower query; if it still fails, write the snapshot with what
 you have and set `healthReason` to note the gap.
 
+For every source family, look for links actually shared in the content (including document and
+work-item content), not just the citation link. Select resources useful to this project, such as
+shared project documents, specifications, dashboards, and relevant web pages. Exclude incidental
+links, signatures, unsubscribe links, login links and unrelated resources. Record the observed title
+and resource type if known; otherwise use the URL as the title and omit the type. Cite the source
+or thread where each link was found. Do not invent links, titles, access or permissions, download
+document contents solely to collect links, or try to bypass access controls. Never include URLs
+with credentials, tokens, signed access parameters, or other secrets, including in citations.
+
 ## Step 2 — Diff against the previous snapshot
 
 The prompt gives the previous snapshot path (if any). **Reuse the previous `id` for any item that is
@@ -91,7 +101,7 @@ being managed), `green` (on track). Give a one-line `healthReason`.
 
 ## Step 4 — Write the snapshot
 
-Write `snapshots/<projectId>/<today>.json` (overwrite if today's exists) with exactly this shape:
+Stage a candidate for `snapshots/<projectId>/<today>.json` with this shape:
 
 ```json
 {
@@ -147,9 +157,28 @@ Write `snapshots/<projectId>/<today>.json` (overwrite if today's exists) with ex
   "sources": [
     { "id": "s1", "type": "email", "title": "RE: Locale list", "url": "https://outlook.office.com/...", "date": "2026-09-29", "from": "Jane Doe" }
   ],
-  "workItems": [ { "id": 123456, "title": "Localization pipeline", "state": "Active", "url": "https://dev.azure.com/..." } ]
+  "workItems": [ { "id": 123456, "title": "Localization pipeline", "state": "Active", "url": "https://dev.azure.com/..." } ],
+  "artifacts": [
+    { "title": "Locale plan", "url": "https://example.org/locale-plan", "type": "document", "sourceIds": ["s1"] }
+  ]
 }
 ```
+
+The candidate's `artifacts` contains only discoveries from this run; use `[]` if none.
+Before validation and publication, run the bundled `project-intel-refresh-v2` skill's
+`scripts/artifacts.py` on the **staged candidate**, passing `--previous` with the previous
+snapshot from the prompt when present (including today's snapshot on repeat runs):
+
+```text
+python <skill-directory>/scripts/artifacts.py <candidate-path> --previous <previous-snapshot-path>
+```
+
+Omit `--previous` on a first run. This merges equivalent URLs, carries forward old resources,
+and replaces candidate `sourceIds` with durable `discoveries` containing source copies and
+discovery timestamps. It never fetches resources. Then validate with the skill's
+`scripts/validate_snapshot.py`, and atomically replace the final snapshot only on success.
+If the helper, prior snapshot, or validation fails, report the error and keep the last good
+snapshot; never publish an empty collection as a recovery. Do not edit the previous snapshot.
 
 Field values: `kind` ∈ action | decision | risk | question | milestone | update; `status` ∈ open |
 in-progress | blocked | done; `priority` ∈ P0 | P1 | P2; `severity` ∈ high | medium | low; source

@@ -158,6 +158,7 @@ export function readSnapshot(projectId: string, date: string): Snapshot | null {
     stakeholders: arr(raw.stakeholders),
     sources: arr(raw.sources),
     workItems: arr(raw.workItems),
+    artifacts: arr(raw.artifacts),
   };
 }
 

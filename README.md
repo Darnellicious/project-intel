@@ -108,6 +108,11 @@ By default, the canvas keeps configuration, snapshots, digests, and triage state
 
 New configurations start without a name or projects; add them in the canvas settings. If a legacy `projects.json` exists in the data directory, its projects are imported on first initialization without modifying that file.
 
+Refreshes own the cumulative project resources in each snapshot's `artifacts` array. The refresh
+merges staged discoveries with the latest snapshot before publication, retaining source citations
+without downloading resources or changing their permissions. Older snapshots without this field
+remain readable; collection failures leave the last published snapshot intact.
+
 ## Ownership
 
 Primary: Darnell McMurrian. Secondary: Dade Cook. Confirmed work contacts are recorded in the plugin metadata. Preserve the existing `pluginId` through releases and marketplace copies.

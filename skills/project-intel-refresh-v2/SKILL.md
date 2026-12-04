@@ -34,10 +34,11 @@ Use the current plugin schema and real source links. Preserve IDs for the same u
 Write a candidate to a separate staging file, then run from this skill's directory:
 
 ```powershell
+python scripts\artifacts.py "$candidatePath" --previous "$previousPath"
 python scripts\validate_snapshot.py "$candidatePath" --project "$projectId" --previous "$previousPath"
 ```
 
-Omit `--previous` on a true first run. Exit `0` means structural checks passed, including any reported warnings; `1` means invalid/inconsistent candidate; `2` means unreadable input. Inspect every warning. This helper does not verify source truth, URL reachability, equivalent-item identity, or schema changes in a newer plugin.
+Omit `--previous` from both commands on a true first run. The merge must succeed before validation; it retains resources from the previous snapshot, including a same-day snapshot. Never publish on merge failure. Validator exit `0` means structural checks passed, including any reported warnings; `1` means invalid/inconsistent candidate; `2` means unreadable input. Inspect every warning. The helpers do not verify source truth, URL reachability, equivalent-item identity, or schema changes in a newer plugin.
 
 Check the current playbook/schema against the helper before use. For a changed schema, stop incompatible publication and update the validator only when requested; do not force the data into an obsolete shape.
 
