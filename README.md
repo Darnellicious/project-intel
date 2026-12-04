@@ -12,7 +12,15 @@ Project Intel is a plugin for gathering project activity and prioritizing action
 
 Both engines are declared in `agency.json`; that declaration is not evidence of runtime compatibility. The companion skills use the host's available tools and fail explicitly when a dependency is unavailable. Runtime availability, invocation, and behavior must be checked separately in each engine. Cross-platform runtime behavior is also not yet verified.
 
-The skills require authorized WorkIQ/M365 access and, when needed, read-only Azure DevOps tools. The general-purpose `workiq`, `ado`, and `az` skills are external prerequisites, not bundled integrations. No MCP servers, credentials, or user data are included.
+The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills remain external prerequisites. No credentials, user data, or server implementations are bundled.
+
+## MCP connections
+
+The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` toolset and read-only filtering. Specify the organization in each Azure DevOps tool call. These filters limit the Azure DevOps tools exposed by this connection; they do not grant permissions. WorkIQ can expose other operations, so the refresh's read-only rule still applies.
+
+The host must support the relevant HTTP MCP and OAuth settings, and each user must sign in and have the required service permissions, licensing, and tenant consent. WorkIQ's OAuth fields are host-specific; Claude Code and other hosts require separate verification. If the host already supplies either server, avoid duplicate connections. Installing this plugin or discovering a server does not prove authentication or source access. An SDK-owned session may have a different plugin and MCP configuration; verify its connections separately.
+
+Provider documentation: [WorkIQ hosted MCP](https://github.com/microsoft/work-iq/tree/main/plugins/workiq#hosted-mcp-configuration) and [Azure DevOps remote MCP](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server).
 
 ## Repository layout
 
@@ -20,6 +28,7 @@ The repository root is the plugin root:
 
 ```text
 .claude-plugin/plugin.json     Shared plugin manifest for both engines
+.mcp.json                      Hosted WorkIQ and read-only ADO connections
 agency.json                    Agency identity, engines, and owners
 package.json                   Root build, test, and packaging commands
 skills/                        Companion skills and snapshot validator
@@ -57,6 +66,7 @@ This rebuilds the canvas and creates `.output\project-intel`, replacing the prev
 .output/project-intel/
   .claude-plugin/plugin.json
   agency.json
+  .mcp.json
   skills/
   extensions/project-intel/
     extension.mjs
