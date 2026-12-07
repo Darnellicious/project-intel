@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite build --watch",
+    "start": "node server/standalone.ts",
     "build:client": "vite build",
     "build:server": "esbuild server/extension.ts --bundle --platform=node --format=esm --outfile=extension.mjs --external:@github/copilot-sdk",
     "build": "npm run build:client && npm run build:server",

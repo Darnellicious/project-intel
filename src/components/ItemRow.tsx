@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { Check, Clock, MessageSquareReply, Pin, PinOff, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import type { ScoredItem } from "../../shared/types.ts";
-import { useFollowUp, useSetItemState } from "../lib/api.ts";
+import { useClearDraft, useDraftStatus, useFollowUp, useSetItemState } from "../lib/api.ts";
 import { addDays, dueLabel } from "../lib/format.ts";
 import { KindBadge, PriorityBadge, ProjectTag, SourceLinks } from "./Badges.tsx";
 import { useToast } from "./Toast.tsx";
@@ -10,6 +10,8 @@ import { useToast } from "./Toast.tsx";
 export function ItemRow({ item, showProject = true, reorderControls }: { item: ScoredItem; showProject?: boolean; reorderControls?: React.ReactNode }) {
   const setState = useSetItemState();
   const followUp = useFollowUp();
+  const draft = useDraftStatus(item.key);
+  const clearDraft = useClearDraft();
   const toast = useToast();
   const due = dueLabel(item.due);
   const ov = item.override;
@@ -69,19 +71,31 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
           <IconBtn title="Dismiss (not relevant)" onClick={() => set("dismissed", undefined, "Dismissed")}><X /></IconBtn>
           <IconBtn
             title="Ask Copilot to draft a follow-up"
-            onClick={() => followUp.mutate(item.key, { onSuccess: () => toast("Follow-up request sent to chat"), onError: (e) => toast(e.message, "err") })}
+            disabled={draft?.state === "pending"}
+            onClick={() => followUp.mutate(item.key)}
           >
             <MessageSquareReply />
           </IconBtn>
         </div>
+        {draft?.state === "pending" && <div className="mt-3 text-sm text-muted">Drafting follow-up…</div>}
+        {draft && draft.state !== "pending" && (
+          <div className="mt-3">
+            <button type="button" className="btn" onClick={() => clearDraft(item.key)}>Close draft</button>
+            {draft.state === "error"
+              ? <p role="alert" className="mt-2 text-sm text-red-600">{draft.error}</p>
+              : draft.output
+                ? <pre className="mt-2 whitespace-pre-wrap text-sm">{draft.output}</pre>
+                : <p className="mt-2 text-sm text-muted">Follow-up request sent to chat.</p>}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-export function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+export function IconBtn({ title, onClick, children, disabled }: { title: string; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
   return (
-    <button type="button" title={title} aria-label={title} onClick={onClick} className="icon-btn">
+    <button type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled} className="icon-btn">
       {children}
     </button>
   );

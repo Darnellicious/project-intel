@@ -7,13 +7,45 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isCancelledError, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MarkdownPreview } from "../src/components/MarkdownPreview.ts";
+import { useSaveProjectNotes } from "../src/lib/api.ts";
+import type { ProjectNotes } from "../shared/types.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-notes-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
 const { readProjectNotes, writeConfig } = await import("../server/store.ts");
 const { handleApi, requestRefresh } = await import("../server/api.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
+
+test("saving notes prevents an older in-flight query from overwriting the saved text", async (t) => {
+  const client = new QueryClient();
+  const queryKey = ["project-notes", "p"];
+  client.setQueryData(queryKey, { text: "previous notes" });
+  const staleResponse = Promise.withResolvers<ProjectNotes>();
+  const inFlight = client.fetchQuery({ queryKey, queryFn: () => staleResponse.promise })
+    .catch((error: unknown) => {
+      assert.ok(isCancelledError(error));
+    });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ text: "saved notes" }));
+
+  let saveNotes!: ReturnType<typeof useSaveProjectNotes>["mutateAsync"];
+  function CaptureMutation() {
+    saveNotes = useSaveProjectNotes("p").mutateAsync;
+    return null;
+  }
+  renderToStaticMarkup(createElement(QueryClientProvider, { client },
+    createElement(CaptureMutation)));
+  try {
+    await saveNotes("saved notes");
+    staleResponse.resolve({ text: "previous notes" });
+    await inFlight;
+    assert.deepEqual(client.getQueryData(queryKey), { text: "saved notes" });
+  } finally {
+    staleResponse.resolve({ text: "previous notes" });
+    client.clear();
+  }
+});
 
 test("notes API isolates projects, preserves exact text through refresh and rename, and reports failures", async () => {
   const config = {

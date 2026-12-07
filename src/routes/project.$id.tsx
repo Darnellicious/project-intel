@@ -46,7 +46,7 @@ function ProjectPage() {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold" style={{ color: card.color }}>{project.name}</h1>
             <div className="text-xs text-muted">
-              {card.refreshing ? <span className="pulse-ring">Refreshing in chat…</span> : `Updated ${relTime(card.lastRefreshed)}`}
+              {card.refreshing || refresh.isPending ? <span className="pulse-ring">Refreshing…</span> : `Updated ${relTime(card.lastRefreshed)}`}
               {data.previousDate && <> · compared with {data.previousDate}</>}
               {snapshot?.windowDays && <> · last {snapshot.windowDays} days</>}
             </div>
@@ -55,7 +55,7 @@ function ProjectPage() {
             type="button"
             className="btn btn-primary"
             disabled={refresh.isPending || card.refreshing}
-            onClick={() => refresh.mutate([project.id], { onSuccess: () => toast("Refresh sent to chat"), onError: (e) => toast(e.message, "err") })}
+            onClick={() => refresh.mutate([project.id], { onSuccess: () => toast("Refresh requested"), onError: (e) => toast(e.message, "err") })}
           >
             <RefreshCw className={card.refreshing ? "spin" : ""} /> Refresh
           </button>

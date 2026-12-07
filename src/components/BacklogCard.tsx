@@ -2,13 +2,15 @@ import { Check, ClipboardList, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import type { BacklogRow } from "../../shared/types.ts";
-import { useBacklogDraft, useSetItemState } from "../lib/api";
+import { useBacklogDraft, useClearDraft, useDraftStatus, useSetItemState } from "../lib/api";
 import { PriorityBadge, ProjectTag, SourceLinks } from "./Badges";
 import { IconBtn } from "./ItemRow";
 import { useToast } from "./Toast";
 
 export function BacklogCard({ row, showProject = true, reorderControls }: { row: BacklogRow; showProject?: boolean; reorderControls?: React.ReactNode }) {
   const draft = useBacklogDraft();
+  const draftStatus = useDraftStatus(row.key);
+  const clearDraft = useClearDraft();
   const setState = useSetItemState();
   const toast = useToast();
   const st = row.override?.state;
@@ -42,8 +44,9 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
           <button
             type="button"
             className="btn"
+            disabled={draftStatus?.state === "pending"}
             title="Ask Copilot to draft this in Azure DevOps (it will confirm before creating anything)"
-            onClick={() => draft.mutate(row.key, { onSuccess: () => toast("Draft request sent to chat"), onError: (e) => toast(e.message, "err") })}
+            onClick={() => draft.mutate(row.key)}
           >
             <ClipboardList /> Draft in ADO
           </button>
@@ -56,6 +59,17 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
             </>
           )}
         </div>
+        {draftStatus?.state === "pending" && <div className="mt-3 text-sm text-muted">Drafting in ADO…</div>}
+        {draftStatus && draftStatus.state !== "pending" && (
+          <div className="mt-3">
+            <button type="button" className="btn" onClick={() => clearDraft(row.key)}>Close draft</button>
+            {draftStatus.state === "error"
+              ? <p role="alert" className="mt-2 text-sm text-red-600">{draftStatus.error}</p>
+              : draftStatus.output
+                ? <pre className="mt-2 whitespace-pre-wrap text-sm">{draftStatus.output}</pre>
+                : <p className="mt-2 text-sm text-muted">Draft request sent to chat.</p>}
+          </div>
+        )}
       </div>
     </div>
   );
