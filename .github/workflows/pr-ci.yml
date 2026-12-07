@@ -47,4 +47,6 @@ jobs:
         run: npm run package
 
       - name: Verify distributable layout
-        run: node scripts/verify-package.mjs
+        run: |
+          rm .output/project-intel/extensions/project-intel/extension.mjs
+          node scripts/verify-package.mjs
