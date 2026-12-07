@@ -43,7 +43,12 @@ pwsh/the script is missing, use the fallback below. Projects not in `projects.js
 fallback. On a first run (no previous snapshot), the newest older `output/<id>-digest-*.md` is a
 useful baseline for "what changed".
 
-**Fallback — WorkIQ directly.** Load the **workiq** skill and query it. For each project, scope queries with its `name`, `keywords`,
+**Fallback — WorkIQ directly.** Discover and use the host's authorized WorkIQ read tools;
+the external **workiq** skill can help if installed but is not required. Discover actual
+tool schemas instead of assuming tool names or signatures. If no source tools are
+available or no source yields usable evidence, report the exact missing capability or
+source failure and stop without replacing existing snapshots or digests. Never present
+an empty synthetic result as a successful refresh. For each project, scope queries with its `name`, `keywords`,
 named Teams `channels`, and `people`, over the last `lookbackDays` days (default 14) — plus
 anything older that is still open. Run a focused battery, asking explicitly for source links:
 
@@ -62,8 +67,9 @@ read tools (`wit_work_item`, `search_workitem`, `wit_query`) to pull related wor
 collect any ADO work item IDs referenced in sources so backlog candidates can link instead of
 duplicating.
 
-If WorkIQ errors, retry once with a narrower query; if it still fails, write the snapshot with what
-you have and set `healthReason` to note the gap.
+If WorkIQ errors, retry once with a narrower query; if it still fails but another source
+provided usable evidence, write a partial snapshot retaining previous evidence and set
+`healthReason` to note the gap. If no source provided usable evidence, stop without publication.
 
 For every source family, look for links actually shared in the content (including document and
 work-item content), not just the citation link. Select resources useful to this project, such as

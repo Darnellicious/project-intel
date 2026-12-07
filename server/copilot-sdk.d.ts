@@ -1,6 +1,6 @@
 // Minimal ambient types for the host-provided SDK. The runtime resolves the
-// real module; we only declare the surface Athena uses so TS stays honest.
-declare module "@github/copilot-sdk/extension" {
+// real module; we only declare the surface Project Intel uses.
+declare module "@microsoft/copilot-sdk/extension" {
   export class CanvasError extends Error {
     constructor(code: string, message: string);
   }

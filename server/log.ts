@@ -1,4 +1,4 @@
-import type { Session } from "@github/copilot-sdk/extension";
+import type { Session } from "@microsoft/copilot-sdk/extension";
 
 // The session isn't available until joinSession resolves, so callers set it once
 // at startup. Before that, logs are silently dropped.

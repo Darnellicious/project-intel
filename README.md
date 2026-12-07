@@ -2,6 +2,69 @@
 
 Project Intel is a plugin for gathering project activity and prioritizing actions, risks, decisions, and backlog candidates across Microsoft 365 and Azure DevOps.
 
+## Install without Agency
+
+Use a standard GitHub Copilot CLI with plugin support and a Copilot entitlement. Agency,
+an Agency account, internal infrastructure, and a source checkout are not required.
+Python 3 is required for refresh validation. For the interactive dashboard, the host
+must support experimental canvas extensions and the host-provided
+`@microsoft/copilot-sdk/extension` API, and be able to launch Node.js extensions.
+
+Download a **prebuilt plugin archive** from [GitHub Releases](https://github.com/Darnellicious/project-intel/releases)
+when available, verify its published checksum, and extract it to a permanent local
+directory. Versioned release assets/checksums are tracked in #15 and are not published
+by the packaging command in this repository. Until that release workflow is delivered,
+a maintainer must supply the generated `.output\project-intel` directory or an archive
+of it; do not treat the repository's automatic **Source code** archives as built plugins.
+No npm install or build step is required on the recipient's machine.
+
+The extracted plugin directory must contain `.claude-plugin\plugin.json`, `.mcp.json`,
+`skills\`, and `extensions\project-intel\extension.mjs` with its adjacent `dist\` and
+`REFRESH.md`. The hidden manifest directory must survive extraction.
+
+For Windows PowerShell, replacing the example path with the extracted directory:
+
+```powershell
+copilot plugin install 'C:\Plugins\project-intel'
+copilot plugin list --json
+copilot skill list --json
+copilot
+```
+
+Local-directory installation was verified with GitHub Copilot CLI **1.0.117** on Windows,
+even though newer CLI help may omit that form. Direct installs currently emit a
+deprecation warning; GitHub documents marketplace installation as the longer-term
+discovery mechanism. This project does not yet publish a marketplace entry. Check
+your host's supported flows against the [Copilot plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference).
+Do not install directly from this source repository expecting Git installation to build
+the ignored runtime files.
+
+Alternatively, load an extracted directory for one CLI invocation without installing:
+
+```powershell
+copilot --plugin-dir 'C:\Plugins\project-intel' plugin list --json
+copilot --plugin-dir 'C:\Plugins\project-intel'
+```
+
+Choose installation **or** `--plugin-dir`, not both for the same plugin. An absolute
+plugin path does not change your task working directory. These commands start a
+separate CLI session; they do not import a plugin into an existing desktop conversation.
+On macOS/Linux, use the same commands with your absolute extracted directory and `/`
+separators; runtime behavior on those platforms is not yet verified.
+
+### Update and remove
+
+Close sessions using the old package before replacing its files. Keep the extracted
+directory if you installed from it. After replacing it with a verified newer prebuilt
+release, run `copilot plugin update project-intel` and check `copilot plugin list --json`
+in a new session. The local-source update command was smoke-tested at the same version;
+a cross-version release upgrade is not yet verified. If moving to a different directory,
+uninstall the old plugin and install from the new extracted path.
+
+Remove an installed copy with `copilot plugin uninstall project-intel`; for temporary
+loading, stop passing `--plugin-dir`. Uninstall does not request deletion of Project
+Intel's separately stored data. Back up that data independently before any upgrade.
+
 ## Components and engine support
 
 | Component | GitHub Copilot | Claude Code |
@@ -12,15 +75,29 @@ Project Intel is a plugin for gathering project activity and prioritizing action
 
 The same interactive UI can also run as a **standalone local browser app** backed by Copilot CLI; it does not require an open Copilot app conversation.
 
-Both engines are declared in `agency.json`; that declaration is not evidence of runtime compatibility. The companion skills use the host's available tools and fail explicitly when a dependency is unavailable. Runtime availability, invocation, and behavior must be checked separately in each engine. Cross-platform runtime behavior is also not yet verified.
+Both engines are declared in optional `agency.json`; that declaration is not evidence of runtime compatibility. Standard Copilot reads the shared legacy `.claude-plugin/plugin.json` manifest without Agency metadata. The companion skills use the host's available tools and fail explicitly when a dependency is unavailable. Runtime availability, invocation, and behavior must be checked separately in each engine. Cross-platform runtime behavior is also not yet verified.
 
-The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills remain external prerequisites. No credentials, user data, or server implementations are bundled.
+The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills are optional external helpers, not prerequisites; `drafting-voice` is also optional. The legacy collector and Argus/Athena clients are conditional integrations, not dependencies. No credentials, user data, or server implementations are bundled.
 
 ## MCP connections
 
 The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and read-only filtering. Specify the organization in each Azure DevOps tool call. These filters limit the Azure DevOps tools exposed by this connection; they do not grant permissions. WorkIQ can expose other operations, so the refresh's read-only rule still applies.
 
-The host must support the relevant HTTP MCP and OAuth settings, and each user must sign in and have the required service permissions, licensing, and tenant consent. WorkIQ's OAuth fields are host-specific; Claude Code and other hosts require separate verification. If the host already supplies either server, avoid duplicate connections. Installing this plugin or discovering a server does not prove authentication or source access. An SDK-owned session may have a different plugin and MCP configuration; verify its connections separately.
+Sign in to Copilot using `copilot login`, then use `/mcp` in the loaded interactive
+session to inspect and authenticate `workiq` and `ado` through the host's normal consent
+flow. The host must support their HTTP MCP and OAuth settings. WorkIQ requires an
+eligible Microsoft 365 work account, applicable licensing, and tenant-approved consent;
+Azure DevOps remote MCP requires an Entra-backed organization, project membership, and
+permission to read the requested resources. Your tenant's policy may require administrator
+consent. No Agency account is involved. WorkIQ's OAuth application ID in `.mcp.json` is
+public client metadata, not a credential. Never add tokens, client secrets, or PATs to
+the distributable.
+
+WorkIQ's OAuth fields are host-specific; Claude Code and other hosts require separate
+verification. If the host already supplies either server, avoid duplicate connections.
+Installing this plugin or discovering a server does not prove authentication or source
+access. An SDK-owned session may have a different plugin and MCP configuration; verify
+its connections separately.
 
 Provider documentation: [WorkIQ hosted MCP](https://github.com/microsoft/work-iq/tree/main/plugins/workiq#hosted-mcp-configuration) and [Azure DevOps remote MCP](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server).
 
@@ -31,7 +108,7 @@ The repository root is the plugin root:
 ```text
 .claude-plugin/plugin.json     Shared plugin manifest for both engines
 .mcp.json                      Hosted WorkIQ and read-only ADO connections
-agency.json                    Agency identity, engines, and owners
+agency.json                    Optional Agency identity, engines, and owners
 package.json                   Root build, test, and packaging commands
 skills/                        Companion skills and snapshot validator
 src/                           React canvas UI
@@ -76,23 +153,50 @@ This rebuilds the canvas and creates `.output\project-intel`, replacing the prev
     REFRESH.md
 ```
 
-The package excludes app development sources, tests, dependencies, caches, and local data. Use `.output\project-intel` as the plugin directory with the host's supported local-loading flow. Packaging does not install globally, publish, or modify an existing Copilot installation.
+The package uses an explicit inventory for skills/resources and accepts only hashed
+client assets of supported types. Unexpected client files, symbolic links, missing
+resources, invalid metadata, unsupported SDK imports, or altered MCP connection settings
+fail packaging without replacing the last good package. Extra source skill files such
+as local data, tests, and caches are not copied. `agency.json` is copied unchanged when
+present but may be absent.
+
+Validate the generated directory without Agency:
+
+```powershell
+npm run validate:package
+# Or validate an extracted directory:
+node scripts\package-plugin.mjs --validate 'C:\Plugins\project-intel'
+```
+
+This checks the required inventory and known manifest/MCP/runtime contract; it is not
+a general-purpose secret scanner or proof of service authentication. Maintainers must
+still review the bundled source and built assets for embedded secrets. Package validation
+is a reusable gate for release publishing (#15) and PR CI (#16), whose workflows remain
+separate work. Packaging does not install globally, publish, or modify an existing
+Copilot installation.
 
 Do not load the source checkout expecting a canvas: only the generated package has the runtime discovery layout. Do not assume a Git-based plugin install runs npm or produces the ignored artifacts. Distribute the generated plugin directory instead.
 
-## Load and use locally
+## Use the skills and dashboard
 
-For a separate Windows PowerShell Copilot CLI session, the following forms were checked against GitHub Copilot CLI 1.0.117 and Agency 2026.12.2.2:
+In a new session with the plugin loaded, explicitly request:
 
-```powershell
-agency plugin check .\.output\project-intel
-copilot --plugin-dir .\.output\project-intel plugin list --json
-copilot --plugin-dir .\.output\project-intel
-```
+> Use project-intel-refresh-v2 to refresh my configured projects.
 
-Run these from the source repository root after `npm run package`. The task working directory remains the repository, not the generated package. To work elsewhere, pass the absolute generated plugin directory instead; that does not change the task working directory. These commands do not import the plugin into an already-running Copilot app conversation. No app UI import flow or Claude Code loading command has been verified here.
+> Use ado-auth-readiness to diagnose this Copilot ADO MCP read failure: [target and sanitized error].
 
-In a canvas-capable Copilot host with the plugin loaded, ask to open Project Intel, then add projects in Settings. For refreshes, explicitly request the bundled `project-intel-refresh-v2` skill. For an ADO access failure, request `ado-auth-readiness` with the failing client, target, and sanitized error. Claude Code uses the companion skills and file-based output, not the canvas.
+The refresh skill resolves its bundled playbook and Python helpers relative to its
+loaded directory; no Agency catalog lookup is required. With no source tools or usable
+evidence it reports a blocked dependency and must not publish snapshots/digests. Partial
+coverage retains previous evidence and is explicitly reported. Invalid snapshots fail
+validation before publication.
+
+For a canvas-capable Copilot host, enable experimental extensions if required by that
+host, approve the plugin extension through its normal interactive approval UI, ask to
+open Project Intel, and add projects in Settings. Do not bypass an extension-launch
+denial. A terminal-only host must not be assumed to render canvases. Claude Code uses
+the companion skills and file-based output, not the canvas. No desktop UI import flow
+or Claude Code loading command is verified here.
 
 Refresh collection is read-only against M365 and ADO. The canvas can save local triage changes and prepare follow-up or backlog drafts; sending messages or creating work items is not part of a refresh.
 
@@ -110,7 +214,7 @@ Open the printed `http://127.0.0.1:.../` URL in a local browser. The service bin
 
 Viewing existing snapshots, editing project settings, and local triage do not require a running agent. Refresh, follow-up, and backlog drafting **do** require the GitHub Copilot CLI executable `copilot` on `PATH`, a Copilot entitlement, and a signed-in CLI (`copilot login`). Standalone refresh additionally needs Python 3 (`python3` on macOS/Linux, `python` on Windows) for the bundled snapshot validator. A fresh non-interactive CLI session is started for each action; an existing Copilot app conversation is not used. Refresh waits for the agent to finish (up to 30 minutes), validates each requested snapshot, restores any previous snapshot for that date on failure, and reports errors in the UI. Draft responses appear on the corresponding card; they are not sent or filed. Review all agent output and source coverage before relying on it.
 
-Standalone collection is **not offline**. Before refreshing, configure and authenticate WorkIQ and, for projects using ADO, Azure DevOps in the CLI session. Install the external `workiq` skill in the CLI, and review and trust this checkout in an interactive CLI session so its `.mcp.json` can be loaded. Use `/mcp` there to verify and sign in to the `workiq` and `ado` connections, and check that the account has the needed tenant consent, licensing, organization access, and source permissions. See [CLI MCP setup](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) and the provider documentation above. The standalone agent uses the server names `workiq` and `ado`; its non-interactive tool approvals cover file reads/writes, WorkIQ `retrieve`, `ask`, and `list_agents`, and ADO `wit_work_item`, `search_workitem`, and `wit_query`. The ADO connection must retain the read-only `wit` settings in `.mcp.json`. Server tool names and OAuth support depend on the installed CLI and provider; verify them in that session. The refresh falls back to WorkIQ directly rather than running the legacy PowerShell script in standalone mode.
+Standalone collection is **not offline**. Before refreshing, configure and authenticate WorkIQ and, for projects using ADO, Azure DevOps in the CLI session. The external `workiq` skill is optional. Review and trust this checkout in an interactive CLI session so its `.mcp.json` can be loaded. Use `/mcp` there to verify and sign in to the `workiq` and `ado` connections, and check that the account has the needed tenant consent, licensing, organization access, and source permissions. See [CLI MCP setup](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) and the provider documentation above. The standalone agent uses the server names `workiq` and `ado`; its non-interactive tool approvals cover file reads/writes, WorkIQ `retrieve`, `ask`, and `list_agents`, and ADO `wit_work_item`, `search_workitem`, and `wit_query`. The ADO connection must retain the read-only `wit` settings in `.mcp.json`. Server tool names and OAuth support depend on the installed CLI and provider; verify them in that session. The refresh falls back to WorkIQ directly rather than running the legacy PowerShell script in standalone mode.
 
 Standalone actions grant the agent permission to write local files in its allowed directories and to use those listed MCP tools without interactive approval. Review the CLI's own saved permissions and workspace configuration before use. The playbook instructs the agent not to send messages or modify ADO; MCP connections and permissions must enforce the intended access, too. Do not expose the loopback service through a proxy or port forwarding to untrusted users.
 
@@ -127,9 +231,50 @@ Both modes use `PROJECT_INTEL_DATA` when set, or the default directory described
 
 ## Validation and runtime checks
 
-`agency plugin check .\.output\project-intel` checks Agency metadata. The Agency Plugin Manager's bundled validator can also validate the generated directory by passing its absolute path as `-Plugin`. This standalone repository is not a playground `plugins/<name>` directory, so the bundled checker reports a nonstandard-location warning. Neither checker proves marketplace CI parity or live skill behavior.
+`npm run typecheck` checks the canvas types. `npm test` runs Node canvas/packaging tests
+and Python tests, including synthetic execution of the packaged merge/validator helpers.
+`npm run package` builds and validates the distributable; `npm run validate:package`
+rechecks the generated directory. No Agency tool is required for these checks.
 
-`npm run typecheck` checks the canvas types. `npm test` runs the Node canvas and packaging tests plus Python snapshot-validator tests; these do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
+Optional Agency consumers can still run `agency plugin check .\.output\project-intel`
+against a package containing the preserved `agency.json`. That check only validates
+Agency metadata; it is not a prerequisite or proof of standard runtime compatibility.
+
+### Recorded non-Agency smoke results
+
+Windows smoke checks used a disposable `COPILOT_HOME`, `COPILOT_CACHE_HOME`, and
+`PROJECT_INTEL_DATA`, with auto-update disabled and **no `agency.json` in the installed
+package**. The launcher initially reported 1.0.120, but the isolated no-auto-update
+runtime reported **GitHub Copilot CLI 1.0.117**; the results below apply to 1.0.117.
+No live M365/ADO reads or interactive authentication were performed.
+
+| Host/platform and check | Result |
+| --- | --- |
+| CLI 1.0.117 / Windows: extracted-directory install and plugin listing | Passed; installed `project-intel` 0.1.0 |
+| Same host: skill discovery | Both bundled skills listed as enabled plugin skills |
+| Same host: explicit invocation with WorkIQ/ADO disabled | Both skills invoked; refresh reported blocked with no publication; auth readiness reported blocked/not run |
+| Same host: local-source update | Passed at the same version; two skills updated |
+| Same host: uninstall | Passed; plugin removed from the isolated installation |
+| Same host: `--plugin-dir` discovery | Passed; do not combine with an installed copy |
+| Packaged Python helpers / Windows Python 3.13 | Synthetic merge/retention and valid, invalid, missing-input cases passed; published input unchanged |
+| Canvas-style HTTP refresh dispatch | Automated local tests pass, including failure reporting and marker rollback; not a live-host canvas test |
+| Standard-host dashboard opening and refresh dispatch | Not verified: noninteractive extension launch required approval and was denied because no approver was available; no bypass attempted |
+| Live WorkIQ/ADO authentication, positive collection, cross-version upgrade | Not verified |
+| macOS/Linux, Claude Code, other Copilot versions/canvas hosts | Not verified |
+
+Discovery, invocation, synthetic correctness, and live service behavior are different
+claims. A successful package check cannot establish all of them.
+
+### Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| Plugin or skills missing | Check the extracted root/hidden manifest, run the list commands, start a new session, and use only one loading route. Confirm the host permits plugins. |
+| Missing canvas, SDK import error, or extension approval failure | Verify experimental extension and canvas support, host SDK compatibility, and interactive launch approval. Use skills only if the host cannot render canvases; do not claim the dashboard opened. |
+| Missing built assets or validator/playbook | Obtain the prebuilt release, not a Git source archive. Maintainers should run package validation. Do not publish without the helpers. |
+| Missing WorkIQ/ADO tools or 401/403 | Inspect `/mcp`, sign in to the intended service/tenant, and verify consent, licensing, organization membership and source access. Use `ado-auth-readiness` with a sanitized error; do not paste tokens or substitute PATs. |
+| Python unavailable or invalid snapshot | Install Python 3, use `python` on Windows or `python3` on macOS/Linux, inspect the helper's nonzero exit/report, and retain the last good snapshot. |
+| Download/update unavailable | Release publishing is tracked in #15. Keep the original extracted local source for updates, or uninstall/reinstall from a verified newer directory. |
 
 After loading in each intended host, confirm both skills appear, explicitly invoke one, and compare its output and side effects with expected results. Use a disposable data directory via `PROJECT_INTEL_DATA`, synthetic snapshots, and no live APIs for the initial check. For the validator, check a valid candidate and a missing or invalid candidate; the latter must exit nonzero without replacing a published snapshot. Availability alone is not invocation, and invocation alone is not correct behavior.
 

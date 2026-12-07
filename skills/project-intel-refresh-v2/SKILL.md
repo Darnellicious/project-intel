@@ -7,9 +7,21 @@ description: Orchestrate reliable Project Intel refreshes using the installed pl
 
 ## Composition and authority
 
-Locate the installed/development Project Intel extension using available catalog metadata or the user's selected folder. Read its current `REFRESH.md` and configuration contract before executing. Do not hardcode plugin installation paths, copy the playbook, or recursively invoke this wrapper.
+Resolve this skill's directory from the host's loaded skill metadata. In a packaged plugin,
+the plugin root is two directories above it; the playbook is
+`../../extensions/project-intel/REFRESH.md` relative to this skill. In a source checkout,
+use `../../REFRESH.md`. Read that playbook and the data directory's `intel-config.json`
+before executing. No Agency catalog or development checkout is required. Do not hardcode
+installation paths, copy the playbook, or recursively invoke this wrapper.
 
-Use `workiq` for the playbook's M365 fallback and read-only ADO tools for work-item context. Use `ado-auth-readiness` when authentication blocks those paths. If the original playbook or data location is unavailable, report that dependency blocked; do not fabricate a plugin schema.
+Use the host's authorized WorkIQ read tools for the playbook's M365 fallback and read-only
+ADO tools for work-item context. Discover their actual schemas before calling them; do not
+assume tool names or signatures. The external `workiq` skill is an optional helper, not a
+prerequisite. Use the bundled `ado-auth-readiness` when authentication blocks those paths.
+If the playbook, data location, Python, or required source tools are unavailable, report
+the exact blocked dependency. If no source can provide usable evidence, stop without
+publishing or replacing any snapshot/digest; do not manufacture a successful empty refresh.
+Partial collection must retain previous evidence and report actual coverage gaps.
 
 This is a companion workflow, not an implementation of a new refresh engine. Do not edit plugin code during a refresh request.
 
@@ -44,7 +56,11 @@ Write a candidate to a separate staging file, then run from this skill's directo
 python scripts\artifacts.py "$candidatePath" --previous "$previousPath"
 if ($LASTEXITCODE -ne 0) { throw "Artifact merge failed; do not publish" }
 python scripts\validate_snapshot.py "$candidatePath" --project "$projectId" --previous "$previousPath"
+if ($LASTEXITCODE -ne 0) { throw "Snapshot validation failed; do not publish" }
 ```
+
+These commands use PowerShell syntax. On macOS/Linux use `python3`, `/` path separators,
+and stop on either nonzero exit (for example, chain the two commands with `&&`).
 
 Omit `--previous` from both commands on a true first run. The merge must succeed before validation; it retains resources from the previous snapshot, including a same-day snapshot. Never publish on merge failure. Validator exit `0` means structural checks passed, including any reported warnings; `1` means invalid/inconsistent candidate; `2` means unreadable input. Inspect every warning. The helpers do not verify source truth, URL reachability, equivalent-item identity, or schema changes in a newer plugin.
 
