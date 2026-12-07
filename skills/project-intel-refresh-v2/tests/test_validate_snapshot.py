@@ -119,6 +119,23 @@ class ReconciliationTests(unittest.TestCase):
         self.assertIn("Previously tracked item missing; preserve identity/status explicitly",
                       validate(repeated, "p", resolved)["errors"])
 
+    def test_status_transition_cannot_reuse_a_previous_change(self):
+        self.change("done", "Request fulfilled; marked done.")
+        resolved = deepcopy(self.candidate)
+        repeated = deepcopy(resolved)
+        repeated["items"][0]["status"] = "open"
+        self.assertIn("Status transition requires a cited change for item: i",
+                      validate(repeated, "p", resolved)["errors"])
+        repeated["changes"].append({
+            "itemId": "i", "text": "The linked work item reopened; work remains.",
+            "date": "2026-12-03", "sourceIds": ["update"],
+        })
+        self.assertEqual(validate(repeated, "p", resolved)["status"], "passed")
+        completed_again = deepcopy(repeated)
+        completed_again["items"][0]["status"] = "done"
+        self.assertIn("Status transition requires a cited change for item: i",
+                      validate(completed_again, "p", repeated)["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

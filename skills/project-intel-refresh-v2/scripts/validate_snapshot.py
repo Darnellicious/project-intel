@@ -179,7 +179,11 @@ def validate(data, project, previous=None):
                 if status in ("open", "in-progress", "blocked", "done") and (
                     current[item_id].get("status") != status
                 ):
-                    if not any(change.get("itemId") == item_id for change in lists["changes"]):
+                    if not any(
+                        change.get("itemId") == item_id
+                        and change not in previous.get("changes", [])
+                        for change in lists["changes"]
+                    ):
                         errors.append("Status transition requires a cited change for item: " + item_id)
     return {"status": "failed" if errors else "passed", "errors": errors, "warnings": warnings}
 

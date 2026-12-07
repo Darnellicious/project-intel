@@ -108,6 +108,8 @@ Populate `changes` with material changes, newest first. For every status transit
 item (including completion and reopening), add a change with `itemId` equal to the stable item ID,
 the date of the evidence, an explanation of what changed and why, and `sourceIds` citing the
 supporting evidence. Keep resolved items as `done` in the resolving snapshot.
+Each transition needs a new change entry relative to the previous snapshot; a retained entry
+describing an earlier transition does not satisfy this requirement.
 
 ## Step 3 — Prioritize
 
