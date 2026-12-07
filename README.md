@@ -236,6 +236,38 @@ and Python tests, including synthetic execution of the packaged merge/validator 
 `npm run package` builds and validates the distributable; `npm run validate:package`
 rechecks the generated directory. No Agency tool is required for these checks.
 
+### Pull-request CI
+
+The **Pull request CI** GitHub Actions workflow runs the **Validate** check when a
+pull request targeting `main` is opened, updated, or reopened, including fork PRs.
+It uses Ubuntu, Node.js 22.x, and Python 3.13 with read-only repository permissions
+and no secrets. Superseded runs are canceled; each job has a 15-minute timeout.
+
+The check runs `npm ci`, `npm run typecheck`, `npm test` (including packaging and
+Python snapshot-validator tests), `npm run package` (including the client/server
+build), and `node scripts/verify-package.mjs`. Each step must succeed. The last
+step checks the actual generated plugin for required metadata, skills, runtime
+files and built assets, and rejects development sources, dependencies, tests,
+caches, and known local-data paths.
+
+To reproduce the checks locally with Node.js 22.18 or later and Python 3:
+
+```powershell
+npm ci
+npm run typecheck
+npm test
+npm run package
+node scripts/verify-package.mjs
+```
+
+After the workflow has run, maintainers can select **Validate** from
+**Pull request CI** as a required status check in branch protection or a ruleset.
+This workflow does not configure branch protection, publish releases, access live
+M365/ADO services, or prove host loading, skill triggering, OAuth, or MCP
+compatibility. Those require separate runtime checks.
+
+### Host and runtime validation
+
 Optional Agency consumers can still run `agency plugin check .\.output\project-intel`
 against a package containing the preserved `agency.json`. That check only validates
 Agency metadata; it is not a prerequisite or proof of standard runtime compatibility.
