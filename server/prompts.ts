@@ -3,8 +3,7 @@ import path from "node:path";
 import type { BacklogRow, Project, ScoredItem } from "../shared/types.ts";
 import { DATA_DIR, latestSnapshots, snapshotPath, today } from "./store.ts";
 
-export function refreshPrompt(projects: Project[], playbook: string): string {
-  const date = today();
+export function refreshPrompt(projects: Project[], playbook: string, date = today()): string {
   const lines = projects.map((p) => {
     const { dates } = latestSnapshots(p.id);
     const prev = dates[0];
@@ -25,7 +24,8 @@ export function refreshPrompt(projects: Project[], playbook: string): string {
     ``,
     ...lines,
     ``,
-    `Read-only: do not send messages or create/modify ADO work items. Keep chat output brief.`,
+    `Reconcile previous items against their linked Teams threads, PRs, and ADO work items beyond the discovery lookback, using the configured me.name and me.aliases. Preserve IDs and user state, cite status transitions, and report unavailable or ambiguous evidence as described in the playbook.`,
+    `Read-only: do not send messages or modify external systems or state.json. Keep chat output brief.`,
   ].join("\n");
 }
 

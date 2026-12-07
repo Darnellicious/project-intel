@@ -8,7 +8,7 @@ import { applySavedOrder, moveRelative } from "../shared/ordering.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
-const { readState, setItemState, markRefresh } = await import("../server/store.ts");
+const { readState, setItemState, markRefresh, snapshotPath: getSnapshotPath, today } = await import("../server/store.ts");
 const { buildOverview, buildProjectDetail, buildBacklog, findItem } = await import("../server/score.ts");
 const { reorderItem, ReorderError } = await import("../server/reorder.ts");
 const { handleApi, requestRefresh } = await import("../server/api.ts");
@@ -84,6 +84,29 @@ test("manual order and priority survive a refreshed snapshot and new items", () 
   assert.ok(rows.some((r) => r.key === "p:new"));
 });
 
+test("resolved and reopened items retain overrides and ordering without changing user state", () => {
+  reorderItem({ key: "p:c", targetKey: "p:a", position: "before" });
+  setItemState("p:c", "pinned");
+  setItemState("p:b", "dismissed");
+  const before = readFileSync(statePath, "utf8");
+  const writeStatus = (status: "done" | "open") => writeFileSync(snapshotPath, JSON.stringify({
+    ...snapshot, items: snapshot.items.map((item) => item.id === "c" ? { ...item, status } : item),
+  }));
+  writeStatus("done");
+  let overview = buildOverview();
+  assert.equal(overview.items.find((item) => item.key === "p:c")?.hidden, true);
+  assert.equal(overview.projects[0].counts.actions, 1);
+  assert.equal(buildProjectDetail("p")!.items.find((item) => item.key === "p:c")?.hidden, true);
+  writeStatus("open");
+  overview = buildOverview();
+  assert.equal(overview.items[0].key, "p:c");
+  assert.equal(overview.items[0].hidden, false);
+  assert.equal(overview.items[0].priority, "P0");
+  assert.equal(overview.items.find((item) => item.key === "p:b")?.hidden, true);
+  assert.equal(overview.projects[0].counts.actions, 2);
+  assert.equal(readFileSync(statePath, "utf8"), before);
+});
+
 test("a filtered move only moves the selected item; non-visible items retain their order", () => {
   reorderItem({ key: "p:c", targetKey: "p:a", position: "before" });
   assert.deepEqual(keys(buildOverview(true).items), ["p:c", "p:a", "p:b", "p:update"]);
@@ -148,6 +171,27 @@ test("refresh requests track projects independently and reject overlapping work"
   assert.equal(buildOverview().projects.find((project) => project.id === "q")?.refreshing, true);
   releaseFirst();
   assert.deepEqual(await first, ["p"]);
+});
+
+test("refresh reservations reject overlap even after a new snapshot clears the visible marker", async () => {
+  const file = getSnapshotPath("p", today());
+  let release!: () => void;
+  const first = requestRefresh({
+    playbook: "",
+    dispatch: async () => {
+      writeFileSync(file, JSON.stringify({ ...snapshot, generatedAt: new Date().toISOString() }));
+      await new Promise<void>((resolve) => { release = resolve; });
+    },
+  }, ["p"]);
+  try {
+    assert.equal(buildOverview().projects.find((project) => project.id === "p")?.refreshing, false);
+    await assert.rejects(requestRefresh({ playbook: "", dispatch: async () => undefined }, ["p"]), /Already refreshing/);
+    release();
+    await first;
+  } finally {
+    release();
+    rmSync(file, { force: true });
+  }
 });
 
 test("failed refresh dispatch rolls back only its own markers", async () => {

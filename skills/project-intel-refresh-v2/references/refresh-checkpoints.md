@@ -6,7 +6,7 @@
 | Readiness | Collector availability and supported project shortNames | Fall back for an unsupported project instead of retrying invalid input |
 | Collection | Source family, exact window/query, completion/error, freshness | Reuse only matching completed evidence; one narrower retry for failure |
 | Extraction | Claim, source ID/link, date, owner, current uncertainty | Do not treat expired source references as freshly verified |
-| Diff | Previous ID, new evidence, status change | Same underlying thing keeps its ID; unavailable does not mean done |
+| Diff | Previous ID, linked thread/PR/work item, new evidence, status change | Recheck beyond lookback, including done actions; cite transitions by itemId; unavailable does not mean done |
 | Validation | Parse/schema, source references, IDs, status and date fields | Keep last good output if the candidate is invalid |
 | Publication | Staged and final paths, atomic replace result, digest status | Do not silently claim all files committed when only one changed |
 | User state | Existing state file version/hash before and after | Never edit or regenerate user overrides during refresh |
@@ -15,7 +15,7 @@
 
 Match the actual action/decision/risk and its source lineage, not just title similarity. Keep a previous ID if rewording describes the same work. Avoid assigning an old ID to a different underlying task. The validator can check retention and duplicates, not semantic identity.
 
-For a source outage, carry forward previously open information only with its original source/date and explicit unverified-current-status coverage. Do not fabricate a resolution or remove it as if the project became healthy.
+For a source outage or ambiguous evidence, carry forward the previous status with its original source/date and explicit unverified-current-status coverage. Do not fabricate a resolution or remove it as if the project became healthy. Recheck retained done actions for reopening; do not treat an unmerged PR closure, acknowledgement, or canceled work item as proof of fulfillment.
 
 ## Respect the plugin contract
 

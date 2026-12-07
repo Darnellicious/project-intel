@@ -13,7 +13,7 @@
       "type": "http",
       "url": "https://mcp.dev.azure.com/",
       "headers": {
-        "X-MCP-Toolsets": "wit",
+        "X-MCP-Toolsets": "wit,repos",
         "X-MCP-Readonly": "true"
       }
     }

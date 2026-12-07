@@ -25,11 +25,18 @@ Run the current playbook's preferred collector once for supported projects. Wait
 
 Use authorized read-only fallbacks for missing coverage. After one narrower retry for a failing source, preserve explicit partial coverage and proceed with the evidence available. Never send messages, create/update work items, or broaden cloud permissions during collection.
 
+Independently of discovery and its lookback, follow the playbook's reconciliation step for previous
+items: recheck linked Teams threads, PRs, and ADO work items, including done actions that may reopen.
+Use configured identity and aliases for Teams replies; distinguish a fulfilled request from an
+acknowledgement or partial answer, a merge from unmerged closure, and a process-aware terminal
+work-item outcome from cancellation or partial work. Retain the prior status when evidence is
+unavailable or ambiguous, and report the gap rather than inferring completion.
+
 When resuming, reuse completed evidence only if project, time window, query, and source freshness still match. Do not label yesterday's output as a successful current query.
 
 ## Build and validate before publication
 
-Use the current plugin schema and real source links. Preserve IDs for the same underlying items, keep newly resolved items as done for that run, and leave user's manual priority/order/pin/snooze/done overrides untouched. Distinguish observed resolution from source unavailability.
+Use the current plugin schema and real source links. Preserve IDs and source lineage for the same underlying items, retain done actions for future reopening checks, and leave user's manual priority/order/pin/snooze/done overrides untouched. Cite each status transition in a dated change with its `itemId` and supporting sources. Distinguish observed resolution from source unavailability.
 
 Write a candidate to a separate staging file, then run from this skill's directory:
 

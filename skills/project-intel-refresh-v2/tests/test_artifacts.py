@@ -78,7 +78,8 @@ class ArtifactTests(unittest.TestCase):
     def test_reject_credentials_in_resources_and_citations(self):
         urls = [
             "https://example.org/doc?" + parameter + "=test-value"
-            for parameter in ("authkey", "authToken", "auth", "subscription-key", "session", "tempauth")
+            for parameter in ("authkey", "authToken", "auth", "subscription-key", "session", "tempauth",
+                              "clientSecret", "subscriptionKey", "client_secret", "subscription_key")
         ]
         urls.append("https://example.org/github_pat_" + "a" * 30)
         for url in urls:

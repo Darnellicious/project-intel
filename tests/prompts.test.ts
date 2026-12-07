@@ -26,4 +26,7 @@ test("refresh reconciliation uses today's snapshot when one already exists", () 
 
   assert.ok(prompt.includes(`previous snapshot: \`${latestPath}\``));
   assert.ok(!prompt.includes(olderPath));
+  assert.match(prompt, /linked Teams threads, PRs, and ADO work items beyond the discovery lookback/);
+  assert.match(prompt, /me\.name and me\.aliases/);
+  assert.match(prompt, /do not send messages or modify external systems or state\.json/);
 });
