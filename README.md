@@ -127,6 +127,38 @@ Both modes use `PROJECT_INTEL_DATA` when set, or the default directory described
 
 ## Validation and runtime checks
 
+### Pull-request CI
+
+The **Pull request CI** GitHub Actions workflow runs the **Validate** check when a
+pull request targeting `main` is opened, updated, or reopened, including fork PRs.
+It uses Ubuntu, Node.js 22.x, and Python 3.13 with read-only repository permissions
+and no secrets. Superseded runs are canceled; each job has a 15-minute timeout.
+
+The check runs `npm ci`, `npm run typecheck`, `npm test` (including packaging and
+Python snapshot-validator tests), `npm run package` (including the client/server
+build), and `node scripts/verify-package.mjs`. Each step must succeed. The last
+step checks the actual generated plugin for required metadata, skills, runtime
+files and built assets, and rejects development sources, dependencies, tests,
+caches, and known local-data paths.
+
+To reproduce the checks locally with Node.js 22.18 or later and Python 3:
+
+```powershell
+npm ci
+npm run typecheck
+npm test
+npm run package
+node scripts/verify-package.mjs
+```
+
+After the workflow has run, maintainers can select **Validate** from
+**Pull request CI** as a required status check in branch protection or a ruleset.
+This workflow does not configure branch protection, publish releases, access live
+M365/ADO services, or prove host loading, skill triggering, OAuth, or MCP
+compatibility. Those require separate runtime checks.
+
+### Host and runtime validation
+
 `agency plugin check .\.output\project-intel` checks Agency metadata. The Agency Plugin Manager's bundled validator can also validate the generated directory by passing its absolute path as `-Plugin`. This standalone repository is not a playground `plugins/<name>` directory, so the bundled checker reports a nonstandard-location warning. Neither checker proves marketplace CI parity or live skill behavior.
 
 `npm run typecheck` checks the canvas types. `npm test` runs the Node canvas and packaging tests plus Python snapshot-validator tests; these do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
