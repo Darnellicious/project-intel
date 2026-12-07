@@ -6,19 +6,21 @@ import json
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
+from artifacts import check_source, safe_text, url_identity
 
 
 ROOT_FIELDS = {
     "projectId", "generatedAt", "windowDays", "summary", "health", "healthReason",
     "changes", "items", "backlog", "stakeholders", "sources", "workItems",
 }
+OPTIONAL_ROOT_FIELDS = {"artifacts"}
 
 
 def validate(data, project, previous=None):
     errors, warnings = [], []
     if not isinstance(data, dict):
         return {"status": "failed", "errors": ["Snapshot must be an object"], "warnings": []}
-    missing, extra = ROOT_FIELDS - data.keys(), data.keys() - ROOT_FIELDS
+    missing, extra = ROOT_FIELDS - data.keys(), data.keys() - ROOT_FIELDS - OPTIONAL_ROOT_FIELDS
     if missing:
         errors.append("Missing root fields: " + ", ".join(sorted(missing)))
     if extra:
@@ -95,6 +97,7 @@ def validate(data, project, previous=None):
             warnings.append("Source URL unavailable; verify coverage explanation: " + str(source.get("id")))
             continue
         try:
+            url_identity(url)
             parsed = urlsplit(url) if isinstance(url, str) else None
             valid = (
                 parsed is not None and parsed.scheme in ("http", "https")
@@ -156,6 +159,33 @@ def validate(data, project, previous=None):
             errors.append("Work item id must be a positive integer")
         nonempty(entry, "title", "Work item")
         nonempty(entry, "state", "Work item")
+    artifacts = data.get("artifacts", [])
+    if not isinstance(artifacts, list):
+        errors.append("artifacts must be an array")
+    else:
+        urls = set()
+        for artifact in artifacts:
+            try:
+                if not isinstance(artifact, dict) or not safe_text(artifact.get("title")):
+                    raise ValueError("Invalid artifact title")
+                key = url_identity(artifact.get("url"))
+                if key in urls:
+                    raise ValueError("Duplicate artifact URL")
+                urls.add(key)
+                if "type" in artifact and not safe_text(artifact["type"]):
+                    raise ValueError("Invalid artifact type")
+                discoveries = artifact.get("discoveries")
+                if not isinstance(discoveries, list) or not discoveries:
+                    raise ValueError("Artifact requires discoveries")
+                for discovery in discoveries:
+                    if not isinstance(discovery, dict):
+                        raise ValueError("Invalid discovery")
+                    check_source(discovery.get("source"))
+                    timestamp = discovery.get("discoveredAt")
+                    if not isinstance(timestamp, str) or datetime.fromisoformat(timestamp.replace("Z", "+00:00")).utcoffset() is None:
+                        raise ValueError("Invalid discovery time")
+            except (TypeError, ValueError) as error:
+                errors.append("Invalid artifact: " + str(error))
     if previous is not None:
         if not isinstance(previous, dict) or previous.get("projectId") != project:
             errors.append("Previous snapshot must belong to selected project")
@@ -185,6 +215,26 @@ def validate(data, project, previous=None):
                         for change in lists["changes"]
                     ):
                         errors.append("Status transition requires a cited change for item: " + item_id)
+        if isinstance(previous, dict) and previous.get("projectId") == project:
+            try:
+                old_artifacts = previous.get("artifacts", [])
+                if not isinstance(old_artifacts, list) or not isinstance(artifacts, list):
+                    raise ValueError("artifacts must be arrays")
+                current = {url_identity(a["url"]): a for a in artifacts}
+                for old in old_artifacts:
+                    old_key = url_identity(old["url"])
+                    old_discoveries = old["discoveries"]
+                    if not isinstance(old_discoveries, list) or not old_discoveries:
+                        raise ValueError("previous artifact requires discoveries")
+                    for discovery in old_discoveries:
+                        check_source(discovery["source"])
+                        timestamp = discovery["discoveredAt"]
+                        if not isinstance(timestamp, str) or datetime.fromisoformat(timestamp.replace("Z", "+00:00")).utcoffset() is None:
+                            raise ValueError("invalid previous discovery time")
+                    if old_key not in current or any(d not in current[old_key]["discoveries"] for d in old_discoveries):
+                        raise ValueError("previous artifact or discovery missing")
+            except (TypeError, ValueError, KeyError) as error:
+                errors.append("Artifact retention check failed: " + str(error))
     return {"status": "failed" if errors else "passed", "errors": errors, "warnings": warnings}
 
 

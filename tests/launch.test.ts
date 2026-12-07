@@ -109,7 +109,7 @@ test("refresh validates candidates against the previous snapshot and retains unr
     writeFileSync(candidatePath(prompt), JSON.stringify(validSnapshot("p")));
     return "PROJECT_INTEL_REFRESH_OK";
   });
-  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Previously open item missing/);
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["p"] }), /Previously tracked item missing/);
   assert.equal(readFileSync(file, "utf8"), previous);
 });
 

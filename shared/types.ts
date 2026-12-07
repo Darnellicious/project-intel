@@ -39,6 +39,13 @@ export interface Source {
   from?: string;
 }
 
+export interface Artifact {
+  title: string;
+  url: string;
+  type?: string;
+  discoveries: { source: Source; discoveredAt: string }[];
+}
+
 export interface Item {
   id: string;
   kind: ItemKind;
@@ -94,6 +101,7 @@ export interface Snapshot {
   stakeholders: { name: string; role?: string }[];
   sources: Source[];
   workItems: WorkItemRef[];
+  artifacts?: Artifact[];
 }
 
 export interface ItemOverride {

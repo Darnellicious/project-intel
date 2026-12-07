@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from validate_snapshot import validate
+from artifacts import merge
 
 
 def snapshot(item):
@@ -80,6 +81,22 @@ class ReconciliationTests(unittest.TestCase):
         self.candidate["changes"][0]["itemId"] = "missing"
         self.assertIn("Change references an unknown item id",
                       validate(self.candidate, "p", self.previous)["errors"])
+
+    def test_status_transition_and_artifact_retention_are_both_enforced(self):
+        self.previous["artifacts"] = [{
+            "title": "Project plan", "url": "https://example.com/plan", "sourceIds": ["s"],
+        }]
+        previous = merge(self.previous)
+        self.change("done", "The merged PR fulfills the request.")
+        candidate = merge(self.candidate, previous)
+        self.assertEqual(validate(candidate, "p", previous)["status"], "passed")
+        missing_change = deepcopy(candidate)
+        missing_change["changes"] = []
+        self.assertIn("Status transition requires a cited change for item: i",
+                      validate(missing_change, "p", previous)["errors"])
+        candidate["artifacts"] = []
+        self.assertIn("Artifact retention check failed: previous artifact or discovery missing",
+                      validate(candidate, "p", previous)["errors"])
 
     def test_omitted_previous_status_is_open(self):
         del self.previous["items"][0]["status"]

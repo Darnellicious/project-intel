@@ -21,6 +21,15 @@ const GROUPS: { kind: ItemKind; label: string }[] = [
   { kind: "update", label: "Updates" },
 ];
 
+function safeLink(url: string | undefined): string | undefined {
+  try {
+    const parsed = new URL(url ?? "");
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function ProjectPage() {
   const { id } = Route.useParams();
   const { data, isLoading } = useProject(id);
@@ -139,6 +148,27 @@ function ProjectPage() {
         <section>
           <div className="mb-2 section-title">All sources ({snapshot.sources.length})</div>
           <div className="seg-card rounded-xl p-4"><SourceLinks sources={snapshot.sources} max={200} /></div>
+        </section>
+      )}
+      {snapshot && (snapshot.artifacts?.length ?? 0) > 0 && (
+        <section>
+          <div className="mb-2 section-title">Project resources ({snapshot.artifacts!.length})</div>
+          <ul className="seg-card flex flex-col gap-3 rounded-xl p-4">
+            {snapshot.artifacts!.filter((artifact) => safeLink(artifact.url) && Array.isArray(artifact.discoveries)).map((artifact) => (
+              <li key={artifact.url} className="text-sm">
+                <a href={artifact.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                  {artifact.title} <ExternalLink className="inline size-3" />
+                </a>
+                {artifact.type && <span className="ml-2 text-xs text-muted">{artifact.type}</span>}
+                {artifact.discoveries.map((discovery, i) => (
+                  <div className="mt-1" key={i}>
+                    <span className="text-xs text-muted">Discovered {discovery.discoveredAt} · </span>
+                    <SourceLinks sources={[{ ...discovery.source, url: safeLink(discovery.source.url) }]} />
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>

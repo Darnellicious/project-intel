@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const dir = mkdtempSync(path.join(tmpdir(), "project-intel-store-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
-const { ensureDataDir, readConfig } = await import("../server/store.ts");
+const { ensureDataDir, readConfig, readSnapshot, snapshotPath } = await import("../server/store.ts");
 const configPath = path.join(dir, "intel-config.json");
 const legacyPath = path.join(dir, "projects.json");
 
@@ -55,4 +55,18 @@ test("preserves an existing configuration when initialized again", () => {
 
   assert.equal(readFileSync(configPath, "utf8"), existing);
   assert.equal(readConfig().me.name, "Example User");
+});
+
+test("reads retained artifact citations and older snapshots across store reloads", () => {
+  const file = snapshotPath("resources", "2026-12-03");
+  mkdirSync(path.dirname(file), { recursive: true });
+  const artifact = {
+    title: "Plan", url: "https://example.org/plan", type: "document",
+    discoveries: [{ source: { id: "s1", type: "chat", title: "Thread", url: "https://example.org/thread" }, discoveredAt: "2026-12-03T00:00:00Z" }],
+  };
+  writeFileSync(file, JSON.stringify({ artifacts: [artifact] }));
+  assert.deepEqual(readSnapshot("resources", "2026-12-03")?.artifacts, [artifact]);
+  writeFileSync(file, "{}");
+  assert.deepEqual(readSnapshot("resources", "2026-12-03")?.artifacts, []);
+  rmSync(path.dirname(file), { recursive: true, force: true });
 });
