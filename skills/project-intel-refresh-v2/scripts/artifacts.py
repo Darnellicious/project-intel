@@ -11,11 +11,11 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 SECRET = re.compile(
     r"(?:^|[^a-z0-9])(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|"
-    r"api[_-]?key|apikey|auth[_-]?key|key|password|passwd|secret|sig|signature|authorization|"
-    r"credential|code|session[_-]?(?:id|key|token)|s(?:e|p|r|v|ig|koid|ktid|kt|ke|ks|kv)|x-amz-[a-z-]+|x-goog-[a-z-]+)"
+    r"api[_-]?key|apikey|auth(?:[_-]?(?:key|token))?|key|password|passwd|secret|sig|signature|authorization|"
+    r"credential|code|session(?:[_-]?(?:id|key|token))?|tempauth|s(?:e|p|r|v|ig|koid|ktid|kt|ke|ks|kv)|x-amz-[a-z-]+|x-goog-[a-z-]+)"
     r"\s*=", re.I
 )
-BEARER = re.compile(r"(?:\bbearer\s+|eyJ[a-zA-Z0-9_-]{10,}\.eyJ|gh[pousr]_[a-zA-Z0-9]{20,})", re.I)
+BEARER = re.compile(r"(?:\bbearer\s+|eyJ[a-zA-Z0-9_-]{10,}\.eyJ|gh[pousr]_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,})", re.I)
 
 
 def safe_text(value):
@@ -35,7 +35,7 @@ def url_identity(value):
         host = parsed.hostname.lower()
         if ":" in host:
             host = "[" + host + "]"
-        if port and not ((parsed.scheme.lower() == "http" and port == 80)
+        if port is not None and not ((parsed.scheme.lower() == "http" and port == 80)
                          or (parsed.scheme.lower() == "https" and port == 443)):
             host += ":" + str(port)
         base = urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", "", ""))
@@ -60,6 +60,14 @@ def check_source(source):
     if source.get("url"):
         url_identity(source["url"])
     return {k: source[k] for k in ("id", "title", "type", "url", "date", "from") if k in source and source[k] is not None}
+
+
+def discovery_identity(discovery):
+    source = discovery["source"]
+    identity = tuple(source.get(k) for k in ("type", "url", "title", "date", "from"))
+    if not source.get("url"):
+        identity += (source["id"], discovery["discoveredAt"])
+    return identity
 
 
 def merge(candidate, previous=None):
@@ -102,10 +110,8 @@ def merge(candidate, previous=None):
             resources[key]["type"] = kind
         target = resources[key]["discoveries"]
         for discovery in discoveries:
-            source = discovery["source"]
-            identity = (source.get("type"), source.get("url"), source.get("title"), source.get("date"), source.get("from"))
-            if not any((d["source"].get("type"), d["source"].get("url"), d["source"].get("title"),
-                        d["source"].get("date"), d["source"].get("from")) == identity for d in target):
+            identity = discovery_identity(discovery)
+            if not any(discovery_identity(d) == identity for d in target):
                 target.append(discovery)
 
     for artifact in old_artifacts:

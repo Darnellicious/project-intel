@@ -51,6 +51,56 @@ class ArtifactTests(unittest.TestCase):
         self.assertNotEqual(url_identity("https://example.org/?"), url_identity("https://example.org/"))
         self.assertNotEqual(url_identity("https://example.org/#"), url_identity("https://example.org/"))
 
+    def test_merge_preserves_explicit_port_zero(self):
+        first = merge(candidate("https://example.org/doc"))
+        result = merge(candidate("https://example.org:0/doc"), first)
+        self.assertEqual(len(result["artifacts"]), 2)
+        self.assertEqual(url_identity("https://example.org:0/doc"), "https://example.org:0/doc")
+        self.assertEqual(validate(result, "p", first)["status"], "passed")
+
+    def test_url_less_sources_preserve_snapshot_local_identity(self):
+        first_run = candidate()
+        first_run["sources"] = [
+            {"id": source_id, "type": "email", "title": "Project plan",
+             "date": "2026-12-03", "from": "Sender"}
+            for source_id in ("s1", "s2")
+        ]
+        first_run["artifacts"][0]["sourceIds"] = ["s1", "s2"]
+        first = merge(first_run)
+        self.assertEqual(len(first["artifacts"][0]["discoveries"]), 2)
+        self.assertEqual(merge(first_run, first)["artifacts"], first["artifacts"])
+        first_run["generatedAt"] = "2026-12-04T00:00:00Z"
+        result = merge(first_run, first)
+        self.assertEqual(len(result["artifacts"][0]["discoveries"]), 4)
+        self.assertEqual(merge(first_run, result)["artifacts"], result["artifacts"])
+        self.assertEqual(validate(result, "p", first)["status"], "passed")
+
+    def test_reject_credentials_in_resources_and_citations(self):
+        urls = [
+            "https://example.org/doc?" + parameter + "=test-value"
+            for parameter in ("authkey", "authToken", "auth", "subscription-key", "session", "tempauth")
+        ]
+        urls.append("https://example.org/github_pat_" + "a" * 30)
+        for url in urls:
+            for location in ("resource", "citation"):
+                with self.subTest(url=url, location=location):
+                    raw = candidate()
+                    stored = merge(raw)
+                    if location == "resource":
+                        raw["artifacts"][0]["url"] = url
+                        stored["artifacts"][0]["url"] = url
+                    else:
+                        raw["sources"][0]["url"] = url
+                        stored["artifacts"][0]["discoveries"][0]["source"]["url"] = url
+                    with self.assertRaises(ValueError):
+                        merge(raw)
+                    with self.assertRaises(ValueError):
+                        merge(candidate(), stored)
+                    self.assertEqual(validate(stored, "p")["status"], "failed")
+                    if location == "citation":
+                        raw["artifacts"] = []
+                        self.assertEqual(validate(raw, "p")["status"], "failed")
+
     def test_reject_unsafe_and_secret_links(self):
         for url in ("javascript:alert(1)", "https://" + "user" + ":" + "password" + "@example.org/doc",
                     "https://example.org/doc?access_token=secret", "https://example.org/?%73%69%67=abc",

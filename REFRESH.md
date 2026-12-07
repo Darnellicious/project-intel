@@ -175,8 +175,10 @@ python <skill-directory>/scripts/artifacts.py <candidate-path> --previous <previ
 
 Omit `--previous` on a first run. This merges equivalent URLs, carries forward old resources,
 and replaces candidate `sourceIds` with durable `discoveries` containing source copies and
-discovery timestamps. It never fetches resources. Then validate with the skill's
-`scripts/validate_snapshot.py`, and atomically replace the final snapshot only on success.
+discovery timestamps. It never fetches resources. For citations without a source URL,
+deduplication also uses the snapshot-local source id and discovery timestamp so distinct
+sources and runs remain traceable. Then validate with the skill's `scripts/validate_snapshot.py`,
+and atomically replace the final snapshot only on success.
 If the helper, prior snapshot, or validation fails, report the error and keep the last good
 snapshot; never publish an empty collection as a recovery. Do not edit the previous snapshot.
 
