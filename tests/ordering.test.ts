@@ -84,6 +84,29 @@ test("manual order and priority survive a refreshed snapshot and new items", () 
   assert.ok(rows.some((r) => r.key === "p:new"));
 });
 
+test("resolved and reopened items retain overrides and ordering without changing user state", () => {
+  reorderItem({ key: "p:c", targetKey: "p:a", position: "before" });
+  setItemState("p:c", "pinned");
+  setItemState("p:b", "dismissed");
+  const before = readFileSync(statePath, "utf8");
+  const writeStatus = (status: "done" | "open") => writeFileSync(snapshotPath, JSON.stringify({
+    ...snapshot, items: snapshot.items.map((item) => item.id === "c" ? { ...item, status } : item),
+  }));
+  writeStatus("done");
+  let overview = buildOverview();
+  assert.equal(overview.items.find((item) => item.key === "p:c")?.hidden, true);
+  assert.equal(overview.projects[0].counts.actions, 1);
+  assert.equal(buildProjectDetail("p")!.items.find((item) => item.key === "p:c")?.hidden, true);
+  writeStatus("open");
+  overview = buildOverview();
+  assert.equal(overview.items[0].key, "p:c");
+  assert.equal(overview.items[0].hidden, false);
+  assert.equal(overview.items[0].priority, "P0");
+  assert.equal(overview.items.find((item) => item.key === "p:b")?.hidden, true);
+  assert.equal(overview.projects[0].counts.actions, 2);
+  assert.equal(readFileSync(statePath, "utf8"), before);
+});
+
 test("a filtered move only moves the selected item; non-visible items retain their order", () => {
   reorderItem({ key: "p:c", targetKey: "p:a", position: "before" });
   assert.deepEqual(keys(buildOverview(true).items), ["p:c", "p:a", "p:b", "p:update"]);

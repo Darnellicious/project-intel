@@ -116,6 +116,10 @@ def validate(data, project, previous=None):
     for entry in lists["changes"]:
         nonempty(entry, "text", "Change")
         date_field(entry, "date", "Change", required=True)
+        if "itemId" in entry and (
+            not isinstance(entry["itemId"], str) or entry["itemId"] not in item_ids
+        ):
+            errors.append("Change references an unknown item id")
     for entry in lists["items"]:
         if entry.get("kind") not in ("action", "decision", "risk", "question", "milestone", "update"):
             errors.append("Invalid item kind")
@@ -160,10 +164,27 @@ def validate(data, project, previous=None):
         ):
             errors.append("Previous snapshot items must be an array of objects")
         else:
+            current = {item.get("id"): item for item in lists["items"]
+                       if isinstance(item.get("id"), str)}
             for old in previous["items"]:
-                if old.get("status") in ("open", "in-progress", "blocked"):
+                status = old.get("status", "open")
+                if status in ("open", "in-progress", "blocked") or (
+                    old.get("kind") == "action" and status == "done"
+                ):
                     if not isinstance(old.get("id"), str) or old["id"] not in item_ids:
-                        errors.append("Previously open item missing; preserve identity/status explicitly")
+                        errors.append("Previously tracked item missing; preserve identity/status explicitly")
+                item_id = old.get("id")
+                if not isinstance(item_id, str) or item_id not in current:
+                    continue
+                if status in ("open", "in-progress", "blocked", "done") and (
+                    current[item_id].get("status") != status
+                ):
+                    if not any(
+                        change.get("itemId") == item_id
+                        and change not in previous.get("changes", [])
+                        for change in lists["changes"]
+                    ):
+                        errors.append("Status transition requires a cited change for item: " + item_id)
     return {"status": "failed" if errors else "passed", "errors": errors, "warnings": warnings}
 
 

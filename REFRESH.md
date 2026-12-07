@@ -64,16 +64,52 @@ duplicating.
 If WorkIQ errors, retry once with a narrower query; if it still fails, write the snapshot with what
 you have and set `healthReason` to note the gap.
 
-## Step 2 — Diff against the previous snapshot
+## Step 2 — Reconcile and diff against the previous snapshot
 
-The prompt gives the previous snapshot path (if any). **Reuse the previous `id` for any item that is
-the same underlying thing** (same action/decision/risk, even if reworded) — ids must be stable across
-runs because the user's triage state and "New" detection key off them. New items get a new id:
-a short kebab-case slug of the title (e.g. `confirm-locale-list-for-fy27`). Mark previously-open items
-that are now resolved with `status: "done"` rather than dropping them in the same run.
+Read the previous snapshot before collecting. It can be today's file, which will be overwritten:
+stage the candidate separately and compare against the existing file before publishing. The normal
+discovery lookback does not limit reconciliation. Even when the preferred script succeeds, recheck
+each previously unresolved item and the linked source threads, work items, and PRs directly, including
+updates since the previous snapshot and older material needed to understand the request. Also recheck
+previously done actions so reopened source work can be reflected on later runs. Carry these actions
+forward in each snapshot, including their source lineage, so they remain discoverable for rechecking.
 
-Populate `changes` with what materially changed since the previous snapshot (new decisions, new
-action items, new/escalated risks, status changes, slipped dates), newest first.
+Match the same underlying work using durable thread/message links, work-item IDs and organization,
+repository/PR identity and links, and the original request, not title similarity alone. Follow explicit
+links between these sources; a related PR or work item is not automatically equivalent to the whole
+action. **Reuse its previous item `id`**, even when reworded or reopened. Allocate unique new ids
+only for genuinely new work. Preserve the original and new evidence in `sources`, remapping snapshot
+source IDs as needed, and cite both the request and relevant updates on the item. Never copy user
+overrides into the snapshot or edit `state.json`.
+
+For each action compare the evidence with the actual outstanding request:
+
+- **Teams:** read the relevant thread and identify the author using `me.name` and `me.aliases` from
+  `intel-config.json` (verify identity rather than guessing from a partial name). A reply by the user
+  resolves a request only if it supplies the requested answer or otherwise fulfills the request.
+  An acknowledgement, unrelated reply, promise to follow up, or partial answer is not completion.
+  If identity or fulfillment is ambiguous, keep the prior status and report the uncertainty.
+- **PRs:** read linked PR state, merge status, and relevant changes, review or linked work evidence.
+  A merge can complete an action only when the merged work satisfies the full request; partial work
+  remains open or in-progress. A closed unmerged PR is not completion. Do not infer completion from
+  a title, link, approval, or closure alone.
+- **ADO:** read the linked work item and its relevant type/process state semantics, including state
+  category or transition metadata where available. Do not equate one literal state name with
+  completion across processes, or assume every closed/canceled state means the request was fulfilled.
+  A terminal work item resolves the action only when its outcome satisfies the request. Reopened
+  work with evidence that the action is again outstanding returns it to open/in-progress/blocked.
+
+If a source is inaccessible, permission is missing, evidence is ambiguous, or the relevant process
+semantics cannot be established, retain the previous item, status, and source evidence rather than
+silently resolving or dropping it. Report the specific coverage gap in `healthReason` and the digest.
+Do not treat an old source as a freshly verified status. All external systems remain read-only.
+
+Populate `changes` with material changes, newest first. For every status transition of an existing
+item (including completion and reopening), add a change with `itemId` equal to the stable item ID,
+the date of the evidence, an explanation of what changed and why, and `sourceIds` citing the
+supporting evidence. Keep resolved items as `done` in the resolving snapshot.
+Each transition needs a new change entry relative to the previous snapshot; a retained entry
+describing an earlier transition does not satisfy this requirement.
 
 ## Step 3 — Prioritize
 
@@ -155,7 +191,9 @@ Field values: `kind` ∈ action | decision | risk | question | milestone | updat
 in-progress | blocked | done; `priority` ∈ P0 | P1 | P2; `severity` ∈ high | medium | low; source
 `type` ∈ email | chat | channel | meeting | document | workitem | other; backlog `type` ∈ Epic |
 Feature | User Story | Task | Bug. Dates are `YYYY-MM-DD` (or ISO datetimes). Source ids only need
-to be unique within the snapshot.
+to be unique within the snapshot. A change's optional `itemId` identifies the item whose status
+changed; it is required for every status transition against the previous snapshot. Use source type
+`other` for PRs, with their durable URLs.
 
 ## Step 5 — Write digests
 
