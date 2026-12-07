@@ -8,6 +8,7 @@ import { ItemRow } from "../components/ItemRow";
 import { BacklogCard } from "../components/BacklogCard";
 import { useToast } from "../components/Toast";
 import { SortableList } from "../components/SortableList";
+import { ProjectNotes } from "../components/ProjectNotes";
 
 export const Route = createFileRoute("/project/$id")({ component: ProjectPage });
 
@@ -22,12 +23,12 @@ const GROUPS: { kind: ItemKind; label: string }[] = [
 
 function ProjectPage() {
   const { id } = Route.useParams();
-  const { data, isLoading, error } = useProject(id);
+  const { data, isLoading } = useProject(id);
   const refresh = useRefresh();
   const toast = useToast();
 
   if (isLoading) return <div className="p-8 text-muted">Loading…</div>;
-  if (error || !data) return <div className="p-8 text-red-600">Project not found.</div>;
+  if (!data) return <div className="p-8 text-red-600">Project not found.</div>;
 
   const { project, card, snapshot } = data;
   const srcMap = new Map<string, Source>((snapshot?.sources ?? []).map((s) => [s.id, s]));
@@ -62,6 +63,8 @@ function ProjectPage() {
         {card.healthReason && <p className="mt-3 text-sm font-medium">{card.healthReason}</p>}
         {snapshot?.summary ? <p className="mt-2 whitespace-pre-line text-sm">{snapshot.summary}</p> : !snapshot && <p className="mt-3 text-sm text-muted">No snapshot yet — hit Refresh.</p>}
       </div>
+
+      <ProjectNotes key={project.id} id={project.id} />
 
       {snapshot && snapshot.changes.length > 0 && (
         <section>

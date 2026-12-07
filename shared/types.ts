@@ -26,6 +26,10 @@ export interface ProjectsConfig {
   projects: Project[];
 }
 
+export interface ProjectNotes {
+  text: string;
+}
+
 export interface Source {
   id: string;
   type: SourceType;

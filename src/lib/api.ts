@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BacklogRow, Overview, ProjectDetail, ProjectsConfig, UserState } from "../../shared/types.ts";
+import type { BacklogRow, Overview, ProjectDetail, ProjectNotes, ProjectsConfig, UserState } from "../../shared/types.ts";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -20,6 +20,8 @@ export const useBacklog = () =>
   useQuery({ queryKey: ["backlog"], queryFn: () => req<BacklogRow[]>("GET", "/api/backlog"), refetchInterval: POLL });
 export const useProject = (id: string) =>
   useQuery({ queryKey: ["project", id], queryFn: () => req<ProjectDetail>("GET", `/api/project/${encodeURIComponent(id)}`), refetchInterval: POLL });
+export const useProjectNotes = (id: string) =>
+  useQuery({ queryKey: ["project-notes", id], queryFn: () => req<ProjectNotes>("GET", `/api/project/${encodeURIComponent(id)}/notes`) });
 export const useConfig = () =>
   useQuery({ queryKey: ["config"], queryFn: () => req<ProjectsConfig & { dataDir: string }>("GET", "/api/projects") });
 
@@ -96,4 +98,15 @@ export function useClearDraft() {
 export function useSaveConfig() {
   const inv = useInvalidateAll();
   return useMutation({ mutationFn: (cfg: ProjectsConfig) => req<ProjectsConfig>("PUT", "/api/projects", cfg), onSuccess: inv });
+}
+
+export function useSaveProjectNotes(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => req<ProjectNotes>("PUT", `/api/project/${encodeURIComponent(id)}/notes`, { text }),
+    onSuccess: async (notes) => {
+      await qc.cancelQueries({ queryKey: ["project-notes", id], exact: true });
+      qc.setQueryData(["project-notes", id], notes);
+    },
+  });
 }

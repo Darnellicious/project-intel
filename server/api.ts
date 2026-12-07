@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendJson } from "./respond.ts";
 import { buildBacklog, buildOverview, buildProjectDetail, findItem } from "./score.ts";
-import { DATA_DIR, clearRefresh, markRefresh, readConfig, setItemState, today, writeConfig } from "./store.ts";
+import { DATA_DIR, clearRefresh, markRefresh, readConfig, readProjectNotes, setItemState, today, writeConfig, writeProjectNotes } from "./store.ts";
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
 import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
@@ -84,6 +84,31 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
     if (req.method === "GET" && p === "/api/overview") return sendJson(res, 200, buildOverview()), true;
     if (req.method === "GET" && p === "/api/backlog") return sendJson(res, 200, buildBacklog()), true;
     if (req.method === "GET" && p === "/api/projects") return sendJson(res, 200, { ...readConfig(), dataDir: DATA_DIR }), true;
+
+    const notesMatch = p.match(/^\/api\/project\/([^/]+)\/notes$/);
+    if (notesMatch && (req.method === "GET" || req.method === "PUT")) {
+      let id: string;
+      try {
+        id = decodeURIComponent(notesMatch[1]);
+      } catch {
+        return sendJson(res, 400, { error: "invalid project id" }), true;
+      }
+      if (!readConfig().projects.some((project) => project.id === id)) {
+        return sendJson(res, 404, { error: "project not found" }), true;
+      }
+      if (req.method === "GET") return sendJson(res, 200, { text: readProjectNotes(id) }), true;
+      let body: unknown;
+      try {
+        body = await readBody<unknown>(req);
+      } catch {
+        return sendJson(res, 400, { error: "invalid JSON" }), true;
+      }
+      if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string") {
+        return sendJson(res, 400, { error: "text must be a string" }), true;
+      }
+      writeProjectNotes(id, body.text);
+      return sendJson(res, 200, { text: body.text }), true;
+    }
 
     const m = p.match(/^\/api\/project\/([^/]+)$/);
     if (req.method === "GET" && m) {

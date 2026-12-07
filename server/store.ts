@@ -1,6 +1,7 @@
 // Durable data for Project Intel. Everything lives under DATA_DIR so the user can
 // inspect it; the chat agent writes snapshots, the canvas writes config + triage state.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import type { ItemOverride, Priority, Project, ProjectsConfig, Snapshot, StateFile, UserState } from "../shared/types.ts";
@@ -17,6 +18,7 @@ export const LEGACY_SCRIPT = path.join(DATA_DIR, "Search-ProjectIntel.ps1");
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 export const SNAPSHOT_DIR = path.join(DATA_DIR, "snapshots");
 export const DIGEST_DIR = path.join(DATA_DIR, "digests");
+const NOTES_DIR = path.join(DATA_DIR, "notes");
 
 const PALETTE = ["#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ea580c", "#16a34a", "#0891b2", "#ca8a04"];
 
@@ -124,6 +126,32 @@ export function upsertProject(p: Partial<Project> & { name: string }): Project {
   if (idx >= 0) cfg.projects[idx] = merged;
   else cfg.projects.push({ ...merged, color: merged.color ?? PALETTE[cfg.projects.length % PALETTE.length] });
   return writeConfig(cfg).projects.find((x) => x.id === id)!;
+}
+
+function notesPath(projectId: string): string {
+  const name = createHash("sha256").update(projectId).digest("hex");
+  return path.join(NOTES_DIR, `${name}.md`);
+}
+
+export function readProjectNotes(projectId: string): string {
+  try {
+    return readFileSync(notesPath(projectId), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw err;
+  }
+}
+
+export function writeProjectNotes(projectId: string, text: string): void {
+  mkdirSync(NOTES_DIR, { recursive: true });
+  const file = notesPath(projectId);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, text, { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 export function snapshotPath(projectId: string, date: string): string {
