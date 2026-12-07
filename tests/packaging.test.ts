@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { packagePlugin } from "../scripts/package-plugin.mjs";
+import { verifyPackage } from "../scripts/verify-package.mjs";
 
 let root: string;
 
@@ -39,6 +40,9 @@ beforeEach(() => {
     "skills/refresh/SKILL.md",
     "skills/refresh/references/checkpoints.md",
     "skills/refresh/scripts/validate.py",
+    "skills/project-intel-refresh-v2/SKILL.md",
+    "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
+    "skills/ado-auth-readiness/SKILL.md",
   ]) {
     write(file);
   }
@@ -105,3 +109,59 @@ test("repackaging removes obsolete files and copies the new build", () => {
   assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/assets/app.js"), "utf8"), "new build");
   assert.equal(existsSync(path.join(output, "extensions/project-intel/dist/assets/obsolete.js")), false);
 });
+
+test("verifies the generated distributable", () => {
+  assert.doesNotThrow(() => verifyPackage(packagePlugin(root)));
+});
+
+for (const missing of [
+  ".mcp.json",
+  "skills/ado-auth-readiness/SKILL.md",
+  "extensions/project-intel/extension.mjs",
+  "extensions/project-intel/dist/index.html",
+]) {
+  test(`rejects a distributable missing ${missing}`, () => {
+    const output = packagePlugin(root);
+    rmSync(path.join(output, missing));
+
+    assert.throws(() => verifyPackage(output), /Missing or empty packaged file/);
+  });
+}
+
+test("rejects a directory in place of a required file", () => {
+  const output = packagePlugin(root);
+  const manifest = path.join(output, ".claude-plugin/plugin.json");
+  rmSync(manifest);
+  mkdirSync(manifest);
+
+  assert.throws(() => verifyPackage(output), /Missing or empty packaged file/);
+});
+
+test("rejects an empty runtime bundle", () => {
+  write("extension.mjs", "");
+
+  assert.throws(() => verifyPackage(packagePlugin(root)), /Missing or empty packaged file/);
+});
+
+test("rejects missing built JavaScript assets", () => {
+  const output = packagePlugin(root);
+  rmSync(path.join(output, "extensions/project-intel/dist/assets/app.js"));
+
+  assert.throws(() => verifyPackage(output), /Missing nonempty packaged JavaScript asset/);
+});
+
+for (const forbidden of [
+  "server/extension.ts",
+  "node_modules/private/index.js",
+  "snapshots/private.json",
+  "skills/refresh/tests/test_validate.py",
+  "skills/refresh/scripts/__pycache__/validate.pyc",
+  "extensions/project-intel/.env.local",
+]) {
+  test(`rejects unwanted packaged content: ${forbidden}`, () => {
+    packagePlugin(root);
+    write(`.output/project-intel/${forbidden}`);
+
+    assert.throws(() => verifyPackage(path.join(root, ".output/project-intel")), /Unexpected package root entry|Forbidden packaged content/);
+  });
+}
