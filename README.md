@@ -80,6 +80,50 @@ The package excludes app development sources, tests, dependencies, caches, and l
 
 Do not load the source checkout expecting a canvas: only the generated package has the runtime discovery layout. Do not assume a Git-based plugin install runs npm or produces the ignored artifacts. Distribute the generated plugin directory instead.
 
+## Versioned GitHub releases
+
+The **Release plugin** workflow runs only on pushed `v*` tags, not PR events. It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm test`, and `npm run package`. Only its publication job has `contents: write`; it does not install dependencies or rebuild. npm remains private; no npm or marketplace publication is performed.
+
+`package.json` is the version authority. Before tagging, update its `version`, both the top-level and `packages[""]` versions in `package-lock.json`, and `.claude-plugin/plugin.json` to the same value. Preserve the existing `agency.json` plugin identity. Supported tags are exactly `vX.Y.Z` for stable releases or `vX.Y.Z-rc.N` for release candidates, with no leading zeroes in numeric components. For example, metadata version `0.2.0-rc.1` requires tag `v0.2.0-rc.1`; it becomes a GitHub prerelease.
+
+Merge the version change and workflow into the default branch through the repository's normal review process **before** tagging that exact commit:
+
+```powershell
+git fetch origin
+git tag -a v0.2.0-rc.1 <merged-commit-sha> -m "Project Intel 0.2.0-rc.1"
+git push origin refs/tags/v0.2.0-rc.1
+```
+
+Replace the example version and commit placeholder. The workflow checks out the exact tagged commit, checks metadata agreement, and rejects tags outside the current default branch's history. Lightweight and annotated tags are supported. Reachability is not proof of review: maintainers must configure default-branch protection to enforce the required approvals/checks. The workflow rechecks tag identity and default-branch ancestry immediately before publication.
+
+Each release contains `project-intel-v<version>.tar.gz` and `project-intel-v<version>.tar.gz.sha256`. The archive contains a single `project-intel/` plugin root, including its hidden manifest/MCP files, Agency metadata, companion skills, built canvas/runtime, refresh playbook, README, and license. Release validation rejects missing, unexpected, unsafe, or excluded contents, including links, app sources, tests, caches, dependencies, and local data; intentional skill Python scripts remain included. It verifies staged file bytes and the archive checksum before upload, then downloads and compares both uploaded assets before making the draft public.
+
+Download a release's two assets and verify them before extracting. For the example RC:
+
+```powershell
+gh release download v0.2.0-rc.1 --repo Darnellicious/project-intel --pattern 'project-intel-v0.2.0-rc.1.tar.gz*'
+$archive = 'project-intel-v0.2.0-rc.1.tar.gz'
+$expected = (Get-Content "$archive.sha256").Split(' ')[0]
+if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
+    throw 'Release checksum mismatch'
+}
+tar -tzf $archive
+New-Item -ItemType Directory -Path extracted
+tar -xzf $archive -C extracted
+agency plugin check .\extracted\project-intel
+copilot --plugin-dir .\extracted\project-intel
+```
+
+Use an empty extraction directory. The extracted `project-intel` directory, not the archive or source checkout, is the plugin directory. Use the same supported host loading flow and authentication prerequisites described below; packaging and checksum verification do not prove live runtime/MCP compatibility.
+
+### Reruns, failures, and release verification
+
+Publication starts as a draft with generated GitHub release notes. Upload or verification failures leave it unpublished. Runs for the same tag are serialized without cancelling publication. Rerunning the workflow can resume a draft only if its target commit, prerelease status, and existing asset bytes match; it uploads only missing assets and never uses an overwrite option. Retrying only a failed publication job reuses the successful build's artifact ID (retained for seven days); after artifact expiry, rerun all jobs to rebuild. A complete matching published release is verified and left unchanged. Incomplete, conflicting, or unexpectedly modified published releases fail instead of being repaired silently.
+
+Archive timestamps, ownership, and permissions are normalized to reduce rebuild differences, but changed toolchains/dependency resolution can still change binaries. If a draft contains different or unexpected assets, inspect the failed run and draft first. A maintainer may explicitly delete that **unpublished draft** in GitHub and rerun the original tag's workflow after resolving the cause. Never move an existing release tag or replace published binaries; publish a new version for corrections. A failed build before draft creation creates no release. API/authentication failures are errors, not evidence that a release is absent.
+
+**Required post-merge gate:** publish an RC before the first stable release. Inspect the successful Actions run, download both assets from that GitHub prerelease, verify the checksum, inspect/extract its contents, and check/load the extracted plugin using the commands above. Keep the stable release blocked until that rehearsal succeeds. Local tests do not exercise real GitHub publication, hosted-runner behavior, host invocation, or live MCP access.
+
 ## Load and use locally
 
 For a separate Windows PowerShell Copilot CLI session, the following forms were checked against GitHub Copilot CLI 1.0.117 and Agency 2026.12.2.2:
@@ -129,7 +173,7 @@ Both modes use `PROJECT_INTEL_DATA` when set, or the default directory described
 
 `agency plugin check .\.output\project-intel` checks Agency metadata. The Agency Plugin Manager's bundled validator can also validate the generated directory by passing its absolute path as `-Plugin`. This standalone repository is not a playground `plugins/<name>` directory, so the bundled checker reports a nonstandard-location warning. Neither checker proves marketplace CI parity or live skill behavior.
 
-`npm run typecheck` checks the canvas types. `npm test` runs the Node canvas and packaging tests plus Python snapshot-validator tests; these do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
+`npm run typecheck` checks the canvas types. `npm test` runs the Node canvas and packaging tests plus Python snapshot-validator and release tests. Release tests use temporary Git repositories and simulated GitHub responses, not real publication; these checks do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
 
 After loading in each intended host, confirm both skills appear, explicitly invoke one, and compare its output and side effects with expected results. Use a disposable data directory via `PROJECT_INTEL_DATA`, synthetic snapshots, and no live APIs for the initial check. For the validator, check a valid candidate and a missing or invalid candidate; the latter must exit nonzero without replacing a published snapshot. Availability alone is not invocation, and invocation alone is not correct behavior.
 

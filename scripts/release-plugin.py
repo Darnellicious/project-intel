@@ -1,0 +1,322 @@
+"""Validate, archive, and publish the existing plugin package without dependencies."""
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import re
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+
+
+PLUGIN_ID = "b9edf0f4-9c33-4b98-b824-ad3cab953e50"
+NUMBER = r"(?:0|[1-9][0-9]*)"
+TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER}(?:-rc\.{NUMBER})?)")
+ROOT_FILES = {
+    ".claude-plugin/plugin.json", "agency.json", ".mcp.json", "README.md", "LICENSE",
+}
+RUNTIME = "extensions/project-intel/"
+REQUIRED = ROOT_FILES | {
+    RUNTIME + "extension.mjs", RUNTIME + "dist/index.html", RUNTIME + "REFRESH.md",
+    "skills/ado-auth-readiness/SKILL.md",
+    "skills/ado-auth-readiness/references/identity-boundaries.md",
+    "skills/project-intel-refresh-v2/SKILL.md",
+    "skills/project-intel-refresh-v2/references/refresh-checkpoints.md",
+    "skills/project-intel-refresh-v2/scripts/artifacts.py",
+    "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
+}
+FORBIDDEN = {
+    "node_modules", "tests", "__pycache__", "snapshots", "digests", "notes",
+    "credentials", ".git", ".cache", ".npm", ".vite", ".tanstack",
+}
+
+
+def run(args, cwd=None, binary=False, data=None):
+    return subprocess.run(
+        args, cwd=cwd, input=data, capture_output=True, text=not binary, check=True,
+    ).stdout
+
+
+def version_for(tag):
+    match = TAG.fullmatch(tag)
+    if not match:
+        raise ValueError("Expected vX.Y.Z or vX.Y.Z-rc.N without leading zeroes.")
+    return match[1]
+
+
+def validate_metadata(files, tag, packaged=False):
+    version = version_for(tag)
+    package = json.loads(files[".claude-plugin/plugin.json"])
+    agency = json.loads(files["agency.json"])
+    if package.get("name") != "project-intel" or package.get("version") != version:
+        raise ValueError("Plugin name/version does not match the release tag.")
+    if agency.get("pluginId") != PLUGIN_ID:
+        raise ValueError("The existing Agency plugin identity must be preserved.")
+    if not packaged:
+        npm = json.loads(files["package.json"])
+        lock = json.loads(files["package-lock.json"])
+        versions = [npm.get("version"), lock.get("version"), lock["packages"][""].get("version")]
+        if npm.get("name") != "project-intel" or any(v != version for v in versions):
+            raise ValueError("Release tag, package.json, lockfile, and plugin versions must agree.")
+        if npm.get("private") is not True:
+            raise ValueError("The npm package must remain private.")
+    return version
+
+
+def source_metadata(root, tag):
+    names = ROOT_FILES | {"package.json", "package-lock.json"}
+    files = {name: (root / name).read_bytes() for name in names}
+    validate_metadata(files, tag)
+    return files
+
+
+def validate_commit(root, tag, sha, branch):
+    version_for(tag)
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Expected a full commit SHA.")
+    run(["git", "check-ref-format", "refs/heads/" + branch], cwd=root)
+    run([
+        "git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+        "fetch", "--no-tags", "origin",
+        "+refs/heads/" + branch + ":refs/remotes/origin/release-default",
+        "+refs/tags/" + tag + ":refs/tags/" + tag,
+    ], cwd=root)
+    tagged = run(["git", "rev-parse", "refs/tags/" + tag + "^{commit}"], cwd=root).strip()
+    head = run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    if tagged != sha or head != sha:
+        raise ValueError("The tag or checkout no longer matches the event commit.")
+    run(["git", "merge-base", "--is-ancestor", sha, "refs/remotes/origin/release-default"], cwd=root)
+    source_metadata(root, tag)
+
+
+def safe_path(name):
+    parts = PurePosixPath(name).parts
+    if (
+        not parts or parts[0] != "project-intel" or "\\" in name
+        or ":" in name or name.startswith("/") or "//" in name
+        or any(p in {".", ".."} for p in name.split("/"))
+        or any(p.lower() in FORBIDDEN or p.startswith(".env") for p in parts)
+        or any(p.startswith(".") for p in parts[1:] if p not in {".claude-plugin", ".mcp.json"})
+    ):
+        raise ValueError("Unsafe or excluded archive path: " + name)
+    return "/".join(parts[1:])
+
+
+def allowed_file(name):
+    if name in ROOT_FILES or name in {RUNTIME + "extension.mjs", RUNTIME + "REFRESH.md"}:
+        return True
+    parts = PurePosixPath(name).parts
+    if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
+        return True
+    if (
+        len(parts) == 4 and parts[0] == "skills"
+        and ((parts[2] == "references" and name.endswith(".md"))
+             or (parts[2] == "scripts" and name.endswith(".py")))
+    ):
+        return True
+    if name == RUNTIME + "dist/index.html":
+        return True
+    return name.startswith(RUNTIME + "dist/assets/") and PurePosixPath(name).suffix in {
+        ".js", ".css", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",
+    }
+
+
+def inspect_archive(archive, tag):
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        total = 0
+        seen = set()
+        for entry in tar:
+            name = safe_path(entry.name)
+            if name in seen:
+                raise ValueError("Duplicate archive entry: " + entry.name)
+            seen.add(name)
+            if not (entry.isfile() or entry.isdir()):
+                raise ValueError("Archive links and special files are forbidden: " + entry.name)
+            if entry.isdir():
+                if name and not any(p.startswith(name + "/") for p in REQUIRED) and not (
+                    name.startswith("skills/") or name.startswith(RUNTIME + "dist/assets")
+                ):
+                    raise ValueError("Unexpected archive directory: " + entry.name)
+                continue
+            if entry.name.endswith("/"):
+                raise ValueError("Regular file has a directory path: " + entry.name)
+            total += entry.size
+            if total > 128 * 1024 * 1024 or not allowed_file(name):
+                raise ValueError("Unexpected or oversized archive content: " + entry.name)
+            files[name] = tar.extractfile(entry).read()
+    missing = REQUIRED - files.keys()
+    if missing or not any(name.startswith(RUNTIME + "dist/assets/") for name in files):
+        raise ValueError("Incomplete plugin archive; missing required files/assets: " + ", ".join(sorted(missing)))
+    validate_metadata(files, tag, packaged=True)
+    json.loads(files[".mcp.json"])
+    return files
+
+
+def asset_names(tag):
+    version_for(tag)
+    archive = "project-intel-" + tag + ".tar.gz"
+    return archive, archive + ".sha256"
+
+
+def verify_bundle(directory, tag):
+    archive_name, checksum_name = asset_names(tag)
+    archive = (directory / archive_name).read_bytes()
+    checksum = (directory / checksum_name).read_bytes()
+    expected = f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n".encode()
+    if checksum != expected:
+        raise ValueError("Archive checksum does not match its sidecar.")
+    inspect_archive(archive, tag)
+    return {archive_name: archive, checksum_name: checksum}
+
+
+def create_bundle(root, directory, tag):
+    metadata = source_metadata(root, tag)
+    stage = root / ".output" / "project-intel"
+    if stage.is_symlink() or not stage.is_dir():
+        raise ValueError("Expected a regular staged plugin directory.")
+    files = {}
+    for file in sorted(stage.rglob("*")):
+        if file.is_symlink() or not (file.is_file() or file.is_dir()):
+            raise ValueError("Package contains a link or special file: " + str(file))
+        if file.is_file():
+            name = file.relative_to(stage).as_posix()
+            safe_path("project-intel/" + name)
+            if not allowed_file(name):
+                raise ValueError("Unexpected packaged file: " + name)
+            files[name] = file.read_bytes()
+    for name in ROOT_FILES:
+        if files.get(name) != metadata[name]:
+            raise ValueError("Packaged metadata/documentation differs from the checkout: " + name)
+    # Normalize tar/gzip timestamps, ownership, and permissions for safe reruns.
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, content in sorted(files.items()):
+            entry = tarfile.TarInfo("project-intel/" + name)
+            entry.size = len(content)
+            entry.mode = 0o644
+            tar.addfile(entry, io.BytesIO(content))
+    archive = gzip.compress(buffer.getvalue(), mtime=0)
+    if inspect_archive(archive, tag) != files:
+        raise ValueError("Archive contents differ from the staged package.")
+    directory.mkdir(parents=True, exist_ok=True)
+    archive_name, checksum_name = asset_names(tag)
+    (directory / archive_name).write_bytes(archive)
+    (directory / checksum_name).write_text(
+        f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n", encoding="ascii", newline="\n",
+    )
+    verify_bundle(directory, tag)
+
+
+class GitHub:
+    def __init__(self, repository):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+            raise ValueError("Expected an owner/repository identifier.")
+        self.repository = repository
+        self.base = "repos/" + repository
+
+    def api(self, endpoint, method="GET", data=None):
+        args = ["gh", "api", "--method", method, self.base + endpoint]
+        payload = None
+        if data is not None:
+            args += ["--input", "-"]
+            payload = json.dumps(data)
+        return json.loads(run(args, data=payload))
+
+    def pages(self, endpoint):
+        pages = json.loads(run(["gh", "api", "--paginate", "--slurp", self.base + endpoint]))
+        return [item for page in pages for item in page]
+
+    def download(self, asset):
+        return run([
+            "gh", "api", self.base + "/releases/assets/" + str(asset["id"]),
+            "--header", "Accept: application/octet-stream",
+        ], binary=True)
+
+    def upload(self, tag, file):
+        run(["gh", "release", "upload", tag, str(file), "--repo", self.repository])
+
+
+def publish_release(directory, tag, sha, github):
+    expected = verify_bundle(directory, tag)
+    prerelease = "-rc." in tag
+    releases = [r for r in github.pages("/releases?per_page=100") if r["tag_name"] == tag]
+    if len(releases) > 1:
+        raise ValueError("Multiple releases use this tag; maintainer recovery is required.")
+    release = releases[0] if releases else github.api("/releases", "POST", {
+        "tag_name": tag, "target_commitish": sha, "name": "Project Intel " + tag,
+        "draft": True, "prerelease": prerelease, "generate_release_notes": True,
+    })
+    endpoint = "/releases/" + str(release["id"])
+
+    def check_identity(current):
+        if (
+            current["tag_name"] != tag or current["target_commitish"] != sha
+            or current["prerelease"] != prerelease
+        ):
+            raise ValueError("Existing release target or prerelease status does not match.")
+
+    def checked_assets():
+        assets = github.pages(endpoint + "/assets?per_page=100")
+        names = [a["name"] for a in assets]
+        if len(set(names)) != len(names) or set(names) - expected.keys():
+            raise ValueError("Unexpected or duplicate release assets; refusing to replace binaries.")
+        for asset in assets:
+            if github.download(asset) != expected[asset["name"]]:
+                raise ValueError("Existing release asset differs: " + asset["name"])
+        return set(names)
+
+    check_identity(release)
+    present = checked_assets()
+    if not release["draft"]:
+        if present != expected.keys():
+            raise ValueError("Published release is incomplete; refusing to modify it.")
+        print("Published release already matches; no changes made.")
+        return
+    for name in sorted(expected.keys() - present):
+        github.upload(tag, directory / name)
+    if checked_assets() != expected.keys():
+        raise ValueError("Draft upload is incomplete; release remains unpublished.")
+    current = github.api(endpoint)
+    check_identity(current)
+    if not current["draft"]:
+        raise ValueError("Release changed during publication; inspect it before retrying.")
+    result = github.api(endpoint, "PATCH", {"draft": False})
+    check_identity(result)
+    if result["draft"]:
+        raise ValueError("GitHub did not confirm publication.")
+    print("Published " + tag + " with verified archive and checksum.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["validate", "archive", "verify", "publish"])
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--sha")
+    parser.add_argument("--branch")
+    parser.add_argument("--repository")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--directory", type=Path, default=Path(".output/releases"))
+    args = parser.parse_args()
+    if args.command in {"validate", "publish"}:
+        if not args.sha or not args.branch:
+            parser.error("--sha and --branch are required for commit validation.")
+        validate_commit(args.root, args.tag, args.sha, args.branch)
+    if args.command == "archive":
+        create_bundle(args.root, args.directory, args.tag)
+    elif args.command == "verify":
+        verify_bundle(args.directory, args.tag)
+    elif args.command == "publish":
+        if not args.repository:
+            parser.error("--repository is required for publication.")
+        publish_release(args.directory, args.tag, args.sha, GitHub(args.repository))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        print(error.stderr.decode() if isinstance(error.stderr, bytes) else error.stderr)
+        raise
