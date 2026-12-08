@@ -32,6 +32,9 @@ beforeEach(() => {
   write("dist/index.html", '<script type="module" src="/assets/app-12345678.js"></script><link href="/assets/app-12345678.css">');
   write("dist/assets/app-12345678.js");
   write("dist/assets/app-12345678.css");
+  write("dist/.vite/manifest.json", JSON.stringify({
+    "index.html": { file: "assets/app-12345678.js", isEntry: true, css: ["assets/app-12345678.css"] },
+  }));
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -52,7 +55,7 @@ test("packages both complete skills and built runtime without arbitrary developm
     assert.equal(readFileSync(path.join(output, runtime, file), "utf8"), readFileSync(path.join(root, file), "utf8"));
   }
   for (const file of excluded) assert.equal(existsSync(path.join(output, file)), false, file);
-  assert.equal(validatePlugin(output).length, resources.length + 4);
+  assert.equal(validatePlugin(output).length, resources.length + 5);
 });
 
 test("Agency metadata is optional and its absence does not change standard resources", () => {
@@ -75,6 +78,26 @@ test("missing required resources preserve the previous package", () => {
   }
 });
 
+test("empty packaged files are rejected without replacing the previous package", () => {
+  const output = packagePlugin(root);
+  const files = resources.concat("extension.mjs", "dist/index.html", "dist/.vite/manifest.json",
+    "dist/assets/app-12345678.js", "dist/assets/app-12345678.css");
+  for (const file of files) {
+    const destination = file === "REFRESH.md" ? `${runtime}/${file}`
+      : file === "extension.mjs" || file.startsWith("dist/") ? `${runtime}/${file}` : file;
+    const source = path.join(root, file);
+    const packaged = path.join(output, destination);
+    const original = readFileSync(source);
+    writeFileSync(source, "");
+    assert.throws(() => packagePlugin(root), /Empty plugin resource/, file);
+    assert.deepEqual(readFileSync(packaged), original, file);
+    writeFileSync(source, original);
+    writeFileSync(packaged, "");
+    assert.throws(() => validatePlugin(output), /Empty plugin resource/, file);
+    writeFileSync(packaged, original);
+  }
+});
+
 test("invalid staged metadata does not replace the previous package or leave a staging directory", () => {
   const output = packagePlugin(root);
   const manifest = readFileSync(path.join(output, ".claude-plugin/plugin.json"), "utf8");
@@ -93,6 +116,54 @@ test("unexpected client resources and missing HTML dependencies fail packaging",
   }
   write("dist/index.html", '<script src="/assets/missing-12345678.js"></script>');
   assert.throws(() => packagePlugin(root), /Missing referenced client asset/);
+});
+
+test("missing manifest chunk dependencies fail packaging and extracted validation", () => {
+  write("dist/assets/app-12345678.js", 'import("./settings-12345678.js")');
+  write("dist/assets/settings-12345678.js", 'import "./shared-12345678.js"');
+  write("dist/assets/shared-12345678.js", "export const shared = true;");
+  const manifest: Record<string, { file: string; isEntry?: boolean; dynamicImports?: string[]; imports?: string[] }> = {
+    "index.html": { file: "assets/app-12345678.js", isEntry: true, dynamicImports: ["settings.tsx"] },
+    "settings.tsx": { file: "assets/settings-12345678.js", imports: ["shared.ts"] },
+    "shared.ts": { file: "assets/shared-12345678.js" },
+  };
+  write("dist/.vite/manifest.json", JSON.stringify(manifest));
+  const output = packagePlugin(root);
+  for (const file of ["settings-12345678.js", "shared-12345678.js"]) {
+    const source = path.join(root, "dist/assets", file);
+    const packaged = path.join(output, runtime, "dist/assets", file);
+    const original = readFileSync(source);
+    rmSync(source);
+    assert.throws(() => packagePlugin(root), /Missing referenced client asset/, file);
+    assert.deepEqual(readFileSync(packaged), original, file);
+    writeFileSync(source, original);
+    rmSync(packaged);
+    assert.throws(() => validatePlugin(output), /Missing referenced client asset/, file);
+    writeFileSync(packaged, original);
+  }
+  delete manifest["shared.ts"];
+  write("dist/.vite/manifest.json", JSON.stringify(manifest));
+  assert.throws(() => packagePlugin(root), /Missing client chunk in build manifest/);
+  writeFileSync(path.join(output, runtime, "dist/.vite/manifest.json"), JSON.stringify(manifest));
+  assert.throws(() => validatePlugin(output), /Missing client chunk in build manifest/);
+});
+
+test("missing manifest or unlisted JavaScript fails packaging and extracted validation", () => {
+  const output = packagePlugin(root);
+  const sourceManifest = path.join(root, "dist/.vite/manifest.json");
+  const packagedManifest = path.join(output, runtime, "dist/.vite/manifest.json");
+  const original = readFileSync(sourceManifest);
+  rmSync(sourceManifest);
+  assert.throws(() => packagePlugin(root), /Missing plugin resource/);
+  assert.deepEqual(readFileSync(packagedManifest), original);
+  writeFileSync(sourceManifest, original);
+  rmSync(packagedManifest);
+  assert.throws(() => validatePlugin(output), /Missing plugin resource/);
+  writeFileSync(packagedManifest, original);
+  write("dist/assets/unlisted-12345678.js", "export {};");
+  assert.throws(() => packagePlugin(root), /Missing client asset in build manifest/);
+  write(".output/project-intel/extensions/project-intel/dist/assets/unlisted-12345678.js", "export {};");
+  assert.throws(() => validatePlugin(output), /Missing client asset in build manifest/);
 });
 
 test("linked resource directories cannot import files from outside the package", () => {

@@ -30,13 +30,17 @@ function requireFile(root, file) {
     if (i === parts.length ? !stat.isFile() : !stat.isDirectory()) {
       throw new Error(`Invalid plugin resource: ${current}`);
     }
+    if (i === parts.length && stat.size === 0) throw new Error(`Empty plugin resource: ${current}`);
   }
 }
 
 function filesIn(root, relative = "") {
   const stat = lstatSync(path.join(root, relative));
   if (stat.isSymbolicLink()) throw new Error(`Symbolic links are not allowed in plugin resources: ${relative}`);
-  if (stat.isFile()) return [relative];
+  if (stat.isFile()) {
+    if (stat.size === 0) throw new Error(`Empty plugin resource: ${relative}`);
+    return [relative];
+  }
   if (!stat.isDirectory()) throw new Error(`Invalid plugin resource: ${relative}`);
   return readdirSync(path.join(root, relative)).flatMap((name) =>
     filesIn(root, relative ? `${relative}/${name}` : name));
@@ -44,7 +48,8 @@ function filesIn(root, relative = "") {
 
 function assetsIn(root, dist) {
   requireFile(root, `${dist}/index.html`);
-  const assets = filesIn(path.join(root, dist)).filter((file) => file !== "index.html");
+  requireFile(root, `${dist}/.vite/manifest.json`);
+  const assets = filesIn(path.join(root, dist)).filter((file) => file !== "index.html" && file !== ".vite/manifest.json");
   if (!assets.some((file) => file.endsWith(".js")) || !assets.some((file) => file.endsWith(".css"))) {
     throw new Error("Missing client JavaScript or CSS build assets.");
   }
@@ -55,7 +60,32 @@ function assetsIn(root, dist) {
   for (const [, file] of html.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+)["']/g)) {
     if (!assets.includes(file)) throw new Error(`Missing referenced client asset: ${file}`);
   }
-  return assets;
+  const manifest = JSON.parse(readFileSync(path.join(root, dist, ".vite/manifest.json"), "utf8"));
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("Invalid client build manifest.");
+  const chunks = Object.values(manifest);
+  if (!chunks.some((chunk) => chunk?.isEntry === true && typeof chunk.file === "string" && chunk.file.endsWith(".js"))) {
+    throw new Error("Missing client entry in build manifest.");
+  }
+  for (const chunk of chunks) {
+    if (!chunk || typeof chunk !== "object" || Array.isArray(chunk) || typeof chunk.file !== "string") {
+      throw new Error("Invalid client build manifest.");
+    }
+    for (const field of ["imports", "dynamicImports", "css", "assets"]) {
+      if (chunk[field] !== undefined && (!Array.isArray(chunk[field]) || chunk[field].some((item) => typeof item !== "string"))) {
+        throw new Error("Invalid client build manifest.");
+      }
+    }
+    for (const dependency of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) {
+      if (!Object.hasOwn(manifest, dependency)) throw new Error(`Missing client chunk in build manifest: ${dependency}`);
+    }
+    for (const file of [chunk.file, ...(chunk.css ?? []), ...(chunk.assets ?? [])]) {
+      if (!assets.includes(file)) throw new Error(`Missing referenced client asset: ${file}`);
+    }
+  }
+  for (const file of assets.filter((file) => file.endsWith(".js"))) {
+    if (!chunks.some((chunk) => chunk.file === file)) throw new Error(`Missing client asset in build manifest: ${file}`);
+  }
+  return [...assets, ".vite/manifest.json"];
 }
 
 export function validatePlugin(root) {
