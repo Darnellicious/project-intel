@@ -51,6 +51,3 @@ jobs:
 
       - name: Verify distributable layout
         run: node scripts/verify-package.mjs
-
-      - name: Verify checked-in marketplace plugin
-        run: npm run check:marketplace

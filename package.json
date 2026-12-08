@@ -21,8 +21,6 @@
     "test:watch": "vitest",
     "test:python": "python -m unittest discover -s skills/project-intel-refresh-v2/tests && python -m unittest discover -s tests -p test_release.py",
     "package": "npm run build && node scripts/package-plugin.mjs",
-    "sync:marketplace": "npm run build && node scripts/sync-marketplace.mjs",
-    "check:marketplace": "node scripts/sync-marketplace.mjs --check",
     "validate:package": "node scripts/package-plugin.mjs --validate .output/project-intel"
   },
   "dependencies": {

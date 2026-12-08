@@ -33,19 +33,18 @@ Never use PATs or client secrets as an undocumented fallback.
 ## Install from the repository marketplace
 
 ```powershell
-copilot plugin marketplace add Darnellicious/project-intel
+copilot plugin marketplace add "Darnellicious/project-intel#plugin"
 copilot plugin install project-intel@project-intel
 copilot plugin list --json
 copilot skill list --json
 copilot
 ```
 
-The repository's `.github\plugin\marketplace.json` catalogs the complete `plugin\`
-directory, including prebuilt canvas assets. No npm install or build is needed.
-The files must first be published to the default branch. For a branch preview,
-register `Darnellicious/project-intel#<branch>` instead. Direct installation from
-`Darnellicious/project-intel:plugin` is also supported; the repository root itself
-is not a plugin.
+The dedicated `plugin` branch carries the latest stable release payload, including
+prebuilt canvas assets. Its `.github\plugin\marketplace.json` catalogs `"."`.
+No npm install or build is needed. A stable release and successful **Publish marketplace
+plugin** workflow are required before that branch is available. The `plugin\` directory
+on `main` contains source metadata only; do not install it as a runtime.
 
 Update a marketplace installation with:
 

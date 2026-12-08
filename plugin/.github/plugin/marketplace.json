@@ -9,7 +9,8 @@
   "plugins": [
     {
       "name": "project-intel",
-      "source": "./plugin",
+      "source": ".",
+      "strict": true,
       "description": "Prioritize project activity, actions, risks, decisions, and backlog candidates from Microsoft 365 and Azure DevOps.",
       "category": "productivity",
       "keywords": ["project-intel", "m365", "azure-devops", "dashboard"]

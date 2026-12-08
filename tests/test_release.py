@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -110,6 +111,79 @@ class ReleaseTests(unittest.TestCase):
         self.github.release = {
             "id": 1, "tag_name": TAG, "target_commitish": SHA, "draft": True, "prerelease": True,
         }
+
+    def stable_marketplace(self):
+        catalog = Path(__file__).resolve().parents[1] / "plugin/.github/plugin/marketplace.json"
+        self.write(self.root / "plugin/.github/plugin/marketplace.json", catalog.read_bytes())
+        manifest = json.loads(self.files[".claude-plugin/plugin.json"])
+        manifest["version"] = "1.2.3"
+        self.files[".claude-plugin/plugin.json"] = json.dumps(manifest).encode()
+        archive = self.archive()
+        name = "project-intel-v1.2.3.tar.gz"
+        self.github.assets = {
+            name: archive,
+            name + ".sha256": f"{hashlib.sha256(archive).hexdigest()}  {name}\n".encode(),
+        }
+        self.github.release = {
+            "id": 1, "tag_name": "v1.2.3", "draft": False, "prerelease": False,
+        }
+
+    def test_marketplace_uses_verified_release_bytes_and_self_contained_catalog(self):
+        self.stable_marketplace()
+        tag, files = release.marketplace_files(self.root, self.github)
+        self.assertEqual(tag, "v1.2.3")
+        for name, content in self.files.items():
+            self.assertEqual(files[name], content)
+        catalog = json.loads(files[".github/plugin/marketplace.json"])
+        self.assertEqual(catalog["plugins"][0]["source"], ".")
+        self.assertEqual(files[".gitattributes"], b"* -text -filter -ident\n")
+
+    def test_marketplace_rejects_unpublished_prerelease_corrupt_or_incomplete_payload(self):
+        self.stable_marketplace()
+        for field in ["draft", "prerelease"]:
+            self.github.release[field] = True
+            with self.assertRaisesRegex(ValueError, "stable release"):
+                release.marketplace_files(self.root, self.github)
+            self.github.release[field] = False
+        self.github.corrupt_download = True
+        with self.assertRaises(ValueError):
+            release.marketplace_files(self.root, self.github)
+        self.github.corrupt_download = False
+        self.github.assets.pop("project-intel-v1.2.3.tar.gz.sha256")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            release.marketplace_files(self.root, self.github)
+
+    def test_marketplace_rejects_catalog_pointing_outside_the_payload(self):
+        self.stable_marketplace()
+        catalog = self.root / "plugin/.github/plugin/marketplace.json"
+        metadata = json.loads(catalog.read_bytes())
+        metadata["plugins"][0]["source"] = "../elsewhere"
+        catalog.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "self-contained"):
+            release.marketplace_files(self.root, self.github)
+
+    def test_marketplace_publishes_only_release_files_and_updates_without_rewriting_history(self):
+        self.stable_marketplace()
+        remote = self.root / "remote.git"
+        release.run(["git", "init", "--bare", "--quiet", str(remote)])
+        release.run(["git", "init", "--quiet"], cwd=self.root)
+        release.run(["git", "remote", "add", "origin", str(remote)], cwd=self.root)
+        release.publish_marketplace(self.root, self.github)
+        first = release.run(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/plugin"]).strip()
+        names = release.run(["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", first]).splitlines()
+        self.assertEqual(set(names), set(self.files) | {".github/plugin/marketplace.json", ".gitattributes"})
+        release.publish_marketplace(self.root, self.github)
+        self.assertEqual(release.run(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/plugin"]).strip(), first)
+        self.files[release.RUNTIME + "dist/assets/new.js"] = b"new chunk"
+        self.stable_marketplace()
+        release.publish_marketplace(self.root, self.github)
+        parent = release.run(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/plugin^"]).strip()
+        self.assertEqual(parent, first)
+        del self.files[release.RUNTIME + "dist/assets/new.js"]
+        self.stable_marketplace()
+        release.publish_marketplace(self.root, self.github)
+        names = release.run(["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/plugin"]).splitlines()
+        self.assertNotIn(release.RUNTIME + "dist/assets/new.js", names)
 
     def test_strict_stable_and_rc_versions(self):
         for tag in ["v0.1.0", "v12.34.56", "v1.2.3-rc.0", TAG]:

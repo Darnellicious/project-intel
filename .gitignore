@@ -149,10 +149,6 @@ vite.config.ts.timestamp-*
 # Generated Project Intel runtime bundle
 /extension.mjs
 
-# The repository marketplace ships a ready-to-install client build.
-!plugin/extensions/project-intel/dist/
-!plugin/extensions/project-intel/dist/**
-
 # Python bytecode
 __pycache__/
 *.pyc
