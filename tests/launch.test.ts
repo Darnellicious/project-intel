@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { afterAll, test } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,7 +13,7 @@ const { startServer, stopInstance } = await import("../server/server.ts");
 const { createStandaloneAgent } = await import("../server/standalone-agent.ts");
 ensureDataDir();
 writeConfig({ me: { name: "", aliases: [] }, projects: [{ id: "p", name: "Project", keywords: [], channels: [], active: true }] });
-after(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function candidatePath(prompt: string, id = "p"): string {
   const line = prompt.split(/\r?\n/).find((entry) => entry.startsWith(`Candidate snapshot for ${id}: `));

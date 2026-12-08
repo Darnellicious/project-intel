@@ -8,6 +8,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 // reload the canvas to see changes.
 export default defineConfig({
   plugins: [
+    // Generates the route tree and must run before React transforms.
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),

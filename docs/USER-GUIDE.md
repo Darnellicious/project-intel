@@ -1,0 +1,224 @@
+# Product guide
+
+[Documentation index](README.md) | [Installation](INSTALL.md)
+
+## What Project Intel is for
+
+Use Project Intel to answer:
+
+- What needs my attention across projects?
+- Which actions are overdue, blocked, or assigned to me?
+- What changed, what was decided, and which questions remain open?
+- Which requests should become backlog work?
+- Where are the supporting conversations and project resources?
+
+The dashboard is a local decision aid, not an authoritative task system. Generated
+summaries can be incomplete or wrong. Open citations before making consequential
+decisions, and treat missing access as missing evidence rather than completion.
+
+## Configure tracked projects
+
+Open **Projects** in the top navigation. Changes are local until you click **Save**.
+Comma-separated fields commit their edited list when focus leaves the input.
+
+| Field | Purpose |
+| --- | --- |
+| Your name / aliases | Ownership matching and refresh reconciliation context |
+| Project name | Display label and collection context |
+| Description | Human-readable project context |
+| Keywords | Discovery terms for the collector |
+| Teams channels | Channel names/context for authorized searches, not access grants |
+| Key people | People to include in collection context |
+| Lookback days | Normal discovery window; defaults to 14, with a UI range of 1-90 |
+| ADO hints | Organization/project/area/tags/query context for related work items |
+| Color | Visual project identification |
+| Active | Inclusion in the main dashboard, global backlog, and refresh target selection |
+
+A new project receives an ID derived from its name when saved. Existing IDs persist
+through normal renames. Keep them stable: snapshots, notes, and triage use IDs rather
+than display labels. Deactivating is preferable to removing a project when you want
+to pause tracking. Removing it from configuration does not purge its files.
+
+Use only authorized project details. There are no built-in company-specific projects
+or personal defaults. A legacy `projects.json` can seed the first configuration;
+subsequent runs preserve the current `intel-config.json`.
+
+## Refresh a project
+
+Use a project's refresh button for one project or **Refresh all** for active projects.
+If source tools or OAuth setup are missing, resolve that dependency first.
+
+During collection, the agent:
+
+1. Reads the current playbook, project settings, and previous snapshot.
+2. Discovers current evidence within the normal lookback.
+3. Rechecks older unresolved work and retained completed actions using linked sources.
+4. Preserves stable IDs and citations; records material status transitions.
+5. Merges cumulative resource discoveries and validates a staged snapshot.
+6. Publishes valid output and reports actual coverage gaps.
+
+Collection must not send messages or modify ADO. Read-only refresh instructions still
+apply even though the bundled ADO connection can expose write tools.
+
+| Mode | What the refresh response means |
+| --- | --- |
+| Canvas | The request was dispatched to the host conversation; inspect that conversation for collection results |
+| Standalone | The server waits for the CLI action, success marker, and candidate validation before reporting success |
+
+The dashboard polls its main data every 12 seconds. A request acknowledgment alone
+is not evidence that a new snapshot was published. Inspect timestamps, health reason,
+citations, and any reported warnings.
+
+### Coverage and completion
+
+The normal lookback is not a cutoff for unresolved work. A request can stay open
+because an older linked thread still matters. An acknowledgment is not necessarily
+an answer; an unmerged PR closure is not a merge; a terminal work-item state does not
+always mean the original request was fulfilled.
+
+When a source becomes unavailable, previous evidence should be retained and the gap
+reported in `healthReason` and the digest. If no source yields usable evidence, the
+agent must not replace the previous snapshot with a success-shaped empty result.
+The validator checks structure and retention rules, not whether source claims are true.
+
+Overlapping refreshes for the same project are rejected in the running process.
+Standalone CLI actions have a 30-minute timeout. A persisted refreshing indicator
+stops displaying after an hour; that is not proof that an external agent stopped.
+Inspect the owning host before retrying or changing state.
+
+## Work from Focus
+
+**Focus** combines active projects and a priority queue.
+
+| Tile | Meaning |
+| --- | --- |
+| Overdue | Visible items with an applicable overdue due-date signal |
+| Due this week | Visible items due today or within seven days |
+| Blocked | Visible items whose source status is blocked |
+| High risks | Visible high-severity risks |
+| New | IDs absent from the previous dated snapshot |
+| Mine | Visible items matched to your configured name/aliases or marked `ownerIsMe` |
+
+Click a tile to filter the queue. Use kind chips, a project's **Filter queue** button,
+and **Clear filters** to narrow or reset the view. Initially 40 matching rows are shown;
+**Show more** expands the list.
+
+Project cards are ordered by health: red, yellow, unknown, then green, with overdue
+counts breaking ties. A card is marked stale after at least three elapsed days since
+generation. Health is agent-reported context, not a live service-health monitor.
+
+Items begin with the agent's P0/P1/P2 priority, then receive deterministic urgency
+signals for dates, ownership, risk, blocked status, recency, and novelty. Pinning and
+manual order can override the default score order. See [ranking details](ARCHITECTURE.md#ranking-and-manual-order).
+
+Updates are normally omitted from Focus unless their ID is new relative to the
+previous dated snapshot. The first snapshot establishes a baseline: without a previous
+snapshot, items are not marked new. The project detail view shows all item kinds.
+
+## Triage without changing the source
+
+| Control | Local result |
+| --- | --- |
+| Pin | Keeps an item at the top of the queue |
+| Unpin | Clears its pin override |
+| Snooze 1 day / 1 week | Hides it until the selected local deadline |
+| Mark done | Hides it using a user override, without resolving the external request |
+| Dismiss | Hides it as not relevant |
+| Reset triage | Removes the local state override |
+
+Use **Show done/snoozed** on Focus to include hidden rows, including dismissed items
+and source-completed items. A source `status: "done"` remains hidden even after
+resetting a local override; only later source evidence can change that status.
+
+Triage is stored separately from generated snapshots. Resetting triage does not
+remove a saved manual priority or order. The current UI does not provide a dedicated
+reset-all-manual-order button.
+
+### Reorder items
+
+Drag the grip or use the up/down buttons. A move adopts the destination row's priority
+(P2 if unset) and saves relative order. It works in Focus, project item groups, and
+backlog lists, including filtered views.
+
+Item and backlog orders are separate. New rows retain slots from their default
+ranking rather than being dropped from an old saved list. Pinned items stay above
+unpinned items; unpin before crossing that boundary. Manual preferences persist
+across refreshes when stable IDs are preserved.
+
+## Read a project detail page
+
+Click a project name to open:
+
+- Summary, health reason, generation timestamp, and discovery window.
+- **Project notes**, which you own independently of collection.
+- **What changed since last run**, with dated evidence.
+- Action items, risks, questions, decisions, milestones, and updates.
+- Proposed backlog work.
+- Stakeholders, referenced work items, recent snapshot dates, and source links.
+- **Project resources**, with links and discovery provenance.
+
+The history section lists recent snapshot dates; it is not an interactive historical
+snapshot browser. The previous date refers to the previous distinct dated file.
+Repeated same-day refreshes replace that day's file.
+
+Resource collection records links and where they were discovered. It does not download
+all linked documents, grant access, or prove that a resource remains reachable.
+Never embed credential-bearing or signed-access URLs in saved evidence.
+
+## Keep project notes
+
+Use **Edit** for Markdown, **Preview** to inspect rendering, then **Save notes**.
+Saving is explicit, not automatic. Navigation prompts protect unsaved edits.
+HTML is not executed and remote images are not rendered by the preview.
+
+If refreshed note data conflicts with your draft, choose **Use latest notes** or
+**Keep my draft**, then save intentionally. This protects the browser draft, but it
+is not a multi-user merge protocol or a cross-process file lock.
+
+Notes survive generated refreshes and normal project renames because their filename
+is derived from the stable project ID. Back them up with the rest of the data directory.
+
+## Prepare follow-ups
+
+Use **Ask Copilot to draft a follow-up** on an item. The agent is instructed to inspect
+available current evidence, propose wording, and suggest a recipient/channel.
+It must not send the message.
+
+In canvas mode, the draft arrives in the host conversation. In standalone mode,
+the returned text appears on the card. **Close draft** clears the in-memory display;
+it does not delete a saved source or change item triage. Draft displays are not a
+durable draft archive.
+
+## Review backlog candidates
+
+Open **Backlog** to see proposals from active projects. Each candidate can contain a
+type, description, parent/theme, acceptance criteria, requester, and possible existing
+work-item ID.
+
+**Draft in ADO** asks the agent to check for duplicates and show a draft. Despite the
+button label, it does not itself create or update an ADO work item. Actual filing
+requires an explicit, separate user confirmation and an authorized write capability.
+Standalone actions do not add ADO write tools to their automatic approval list.
+
+**Mark filed** and **Reject** are local tracking decisions, not remote operations.
+Use **Show filed/rejected** to see those rows again. A candidate remains a proposal
+unless its actual external state has been verified.
+
+## Routine operation and recovery
+
+Before a review session, check source readiness, refresh intended projects, inspect
+gaps, then triage. Before an upgrade or manual data change, stop writers and back up
+the entire data directory.
+
+| Problem | Response |
+| --- | --- |
+| A refresh failed | Read the error; fix the dependency; confirm the last good snapshot remains |
+| An item unexpectedly disappears | Check filters, hidden rows, source status, project activity, and ID continuity |
+| Triage appears lost | Confirm the same data directory and stable project/item IDs |
+| Notes fail to save | Keep the unsaved draft, inspect the reported filesystem error, and retry only after resolving it |
+| The view is stale | Wait for polling, check timestamps, and inspect collection output rather than repeatedly dispatching |
+| Two processes edited the data | Stop both, compare a backup, and reconcile deliberately; there is no cross-process merge |
+
+No background collection schedule is installed by these controls. Setting up an
+automation, sending a message, granting provider access, and deleting data are separate
+user actions.

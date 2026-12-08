@@ -118,7 +118,7 @@ export function createStandaloneAgent(root: string, run = runCopilot) {
           restoreError ??= error;
         }
       }
-      if (restoreError) throw new Error(`${(err as Error).message} Snapshot rollback failed: ${(restoreError as Error).message}`);
+      if (restoreError) throw new Error(`${(err as Error).message} Snapshot rollback failed: ${(restoreError as Error).message}`, { cause: err });
       throw err;
     } finally {
       for (const { candidate } of snapshots) rmSync(candidate, { force: true });

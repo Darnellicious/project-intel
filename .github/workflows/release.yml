@@ -2,34 +2,74 @@ name: Release plugin
 
 on:
   push:
+    branches: [main]
+    paths: [package.json]
     tags:
       - "v*"
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.repository }}
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ github.ref_name }}
-  RELEASE_SHA: ${{ github.sha }}
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   GH_REPO: ${{ github.repository }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  build:
-    name: Validate and package release
+  check:
+    name: Check for a new version
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || (github.event_name == 'push' && github.ref_type == 'tag')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      needs_release: ${{ steps.plan.outputs.needs_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Plan version-based release
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          args=()
+          if [ "$REF_TYPE" = "tag" ]; then
+            args+=(--tag "$REF_NAME")
+          fi
+          python scripts/release-plugin.py plan --event "$EVENT_NAME" --repository "$GH_REPO" --output "$GITHUB_OUTPUT" "${args[@]}"
+
+  build:
+    name: Validate and package release
+    needs: check
+    if: needs.check.outputs.needs_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      RELEASE_TAG: ${{ needs.check.outputs.tag }}
+      RELEASE_SHA: ${{ needs.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,10 +78,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Validate tag, metadata, and default-branch ancestry
-        run: python scripts/release-plugin.py validate --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" --branch "$DEFAULT_BRANCH"
+      - name: Validate metadata and default-branch ancestry before tagging
+        run: python scripts/release-plugin.py validate --allow-untagged --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" --branch "$DEFAULT_BRANCH"
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm run package
       - name: Archive and verify plugin
@@ -59,15 +100,18 @@ jobs:
 
   publish:
     name: Publish verified release
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ needs.check.outputs.tag }}
+      RELEASE_SHA: ${{ needs.check.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -78,5 +122,5 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
           merge-multiple: true
           path: .output/releases
-      - name: Revalidate commit and publish without replacing binaries
+      - name: Revalidate commit, create tag, and publish without replacing binaries
         run: python scripts/release-plugin.py publish --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" --branch "$DEFAULT_BRANCH" --repository "$GH_REPO"

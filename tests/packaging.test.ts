@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, test } from "vitest";
 import { fileURLToPath } from "node:url";
 import { packagePlugin, validatePlugin } from "../scripts/package-plugin.mjs";
 import { verifyPackage } from "../scripts/verify-package.mjs";
@@ -12,12 +12,17 @@ const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtime = "extensions/project-intel";
 const refresh = "skills/project-intel-refresh-v2";
 const resources = [
-  ".claude-plugin/plugin.json", ".mcp.json", "agency.json", "README.md", "LICENSE", "REFRESH.md",
+  "plugin/.claude-plugin/plugin.json", ".mcp.json", "plugin/agency.json", "README.md", "LICENSE", "REFRESH.md",
   `${refresh}/SKILL.md`, `${refresh}/references/refresh-checkpoints.md`,
   `${refresh}/scripts/artifacts.py`, `${refresh}/scripts/validate_snapshot.py`,
   "skills/ado-auth-readiness/SKILL.md", "skills/ado-auth-readiness/references/identity-boundaries.md",
 ];
 let root: string;
+
+function packagedPath(file: string): string {
+  if (file.startsWith("plugin/")) return file.slice("plugin/".length);
+  return file === "REFRESH.md" || file === "extension.mjs" || file.startsWith("dist/") ? `${runtime}/${file}` : file;
+}
 
 function write(relative: string, content = relative): void {
   const target = path.join(root, relative);
@@ -48,18 +53,19 @@ test("packages both complete skills and built runtime without arbitrary developm
   for (const file of excluded) write(file);
   const output = packagePlugin(root);
   for (const file of resources) {
-    const destination = file === "REFRESH.md" ? `${runtime}/${file}` : file;
+    const destination = packagedPath(file);
     assert.equal(readFileSync(path.join(output, destination), "utf8"), readFileSync(path.join(root, file), "utf8"));
   }
   for (const file of ["extension.mjs", "dist/index.html", "dist/assets/app-12345678.js", "dist/assets/app-12345678.css"]) {
     assert.equal(readFileSync(path.join(output, runtime, file), "utf8"), readFileSync(path.join(root, file), "utf8"));
   }
   for (const file of excluded) assert.equal(existsSync(path.join(output, file)), false, file);
+  assert.equal(existsSync(path.join(output, "plugin")), false);
   assert.equal(validatePlugin(output).length, resources.length + 5);
 });
 
 test("Agency metadata is optional and its absence does not change standard resources", () => {
-  rmSync(path.join(root, "agency.json"));
+  rmSync(path.join(root, "plugin/agency.json"));
   const output = packagePlugin(root);
   assert.equal(existsSync(path.join(output, "agency.json")), false);
   assert.ok(validatePlugin(output).includes(`${runtime}/extension.mjs`));
@@ -68,7 +74,7 @@ test("Agency metadata is optional and its absence does not change standard resou
 
 test("missing required resources preserve the previous package", () => {
   const output = packagePlugin(root);
-  for (const file of resources.filter((file) => file !== "agency.json").concat("extension.mjs", "dist/index.html")) {
+  for (const file of resources.filter((file) => file !== "plugin/agency.json").concat("extension.mjs", "dist/index.html")) {
     const original = readFileSync(path.join(root, file));
     rmSync(path.join(root, file));
     assert.throws(() => packagePlugin(root), /Missing plugin resource/, file);
@@ -83,8 +89,7 @@ test("empty packaged files are rejected without replacing the previous package",
   const files = resources.concat("extension.mjs", "dist/index.html", "dist/.vite/manifest.json",
     "dist/assets/app-12345678.js", "dist/assets/app-12345678.css");
   for (const file of files) {
-    const destination = file === "REFRESH.md" ? `${runtime}/${file}`
-      : file === "extension.mjs" || file.startsWith("dist/") ? `${runtime}/${file}` : file;
+    const destination = packagedPath(file);
     const source = path.join(root, file);
     const packaged = path.join(output, destination);
     const original = readFileSync(source);
@@ -101,7 +106,7 @@ test("empty packaged files are rejected without replacing the previous package",
 test("invalid staged metadata does not replace the previous package or leave a staging directory", () => {
   const output = packagePlugin(root);
   const manifest = readFileSync(path.join(output, ".claude-plugin/plugin.json"), "utf8");
-  write(".claude-plugin/plugin.json", '{"name":"different-plugin","version":"0.1.0"}');
+  write("plugin/.claude-plugin/plugin.json", '{"name":"different-plugin","version":"0.1.0"}');
   assert.throws(() => packagePlugin(root), /Invalid Project Intel/);
   assert.equal(readFileSync(path.join(output, ".claude-plugin/plugin.json"), "utf8"), manifest);
   assert.deepEqual(readdirSync(path.join(root, ".output")), ["project-intel"]);
@@ -181,20 +186,27 @@ test("validating an extracted package rejects injected files and modified MCP pe
   assert.throws(() => validatePlugin(output), /Unexpected packaged resource: credentials\.json/);
   rmSync(path.join(output, "credentials.json"));
   const config = JSON.parse(readFileSync(path.join(output, ".mcp.json"), "utf8"));
-  config.mcpServers.ado.headers["X-MCP-Readonly"] = "false";
+  config.mcpServers.ado.headers["X-MCP-Readonly"] = "invalid";
   writeFileSync(path.join(output, ".mcp.json"), JSON.stringify(config));
-  assert.throws(() => validatePlugin(output), /Invalid hosted WorkIQ or read-only ADO/);
+  assert.throws(() => validatePlugin(output), /Invalid hosted WorkIQ or ADO/);
 });
 
 test("packaging rejects credential-bearing MCP settings and unsupported SDK imports", () => {
   const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
   config.mcpServers.ado.headers.Authorization = "Bearer synthetic-test-value";
   write(".mcp.json", JSON.stringify(config));
-  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or read-only ADO/);
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or ADO/);
   delete config.mcpServers.ado.headers.Authorization;
   write(".mcp.json", JSON.stringify(config));
   write("extension.mjs", 'import { joinSession } from "@github/copilot-sdk/extension";');
   assert.throws(() => packagePlugin(root), /host-provided @microsoft\/copilot-sdk/);
+});
+
+test("packaging rejects a configured OAuth client ID in the distributable", () => {
+  const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
+  config.mcpServers.workiq.oauthClientId = "00000000-0000-4000-8000-000000000001";
+  write(".mcp.json", JSON.stringify(config));
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or ADO/);
 });
 
 test("repackaging removes obsolete files and copies the new build", () => {

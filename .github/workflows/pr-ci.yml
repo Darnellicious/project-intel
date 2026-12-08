@@ -40,7 +40,10 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      - name: Run Node and Python tests
+      - name: Lint
+        run: npm run lint
+
+      - name: Run Vitest and Python tests
         run: npm test
 
       - name: Build and package plugin

@@ -2,6 +2,16 @@
 
 Project Intel is a plugin for gathering project activity and prioritizing actions, risks, decisions, and backlog candidates across Microsoft 365 and Azure DevOps.
 
+## Documentation
+
+Detailed guides are maintained in the repository (not bundled in plugin archives):
+
+| Product documentation | Technical documentation |
+| --- | --- |
+| [Installation and setup](https://github.com/Darnellicious/project-intel/blob/main/docs/INSTALL.md) | [Architecture](https://github.com/Darnellicious/project-intel/blob/main/docs/ARCHITECTURE.md) |
+| [Product guide](https://github.com/Darnellicious/project-intel/blob/main/docs/USER-GUIDE.md) | [Data and persistence](https://github.com/Darnellicious/project-intel/blob/main/docs/DATA.md) |
+| [Documentation index](https://github.com/Darnellicious/project-intel/blob/main/docs/README.md) | [Local API](https://github.com/Darnellicious/project-intel/blob/main/docs/API.md) and [development/releases](https://github.com/Darnellicious/project-intel/blob/main/docs/DEVELOPMENT.md) |
+
 ## Install without Agency
 
 Use a standard GitHub Copilot CLI with plugin support and a Copilot entitlement. Agency,
@@ -12,10 +22,9 @@ must support experimental canvas extensions and the host-provided
 
 Download a **prebuilt plugin archive** from [GitHub Releases](https://github.com/Darnellicious/project-intel/releases)
 when available, verify its published checksum, and extract it to a permanent local
-directory. Versioned release assets/checksums are tracked in #15 and are not published
-by the packaging command in this repository. Until that release workflow is delivered,
-a maintainer must supply the generated `.output\project-intel` directory or an archive
-of it; do not treat the repository's automatic **Source code** archives as built plugins.
+directory. The release workflow publishes versioned archives and checksums; the local
+packaging command only generates `.output\project-intel`. Do not treat the repository's
+automatic **Source code** archives as built plugins.
 No npm install or build step is required on the recipient's machine.
 
 The extracted plugin directory must contain `.claude-plugin\plugin.json`, `.mcp.json`,
@@ -77,11 +86,11 @@ The same interactive UI can also run as a **standalone local browser app** backe
 
 Both engines are declared in optional `agency.json`; that declaration is not evidence of runtime compatibility. Standard Copilot reads the shared legacy `.claude-plugin/plugin.json` manifest without Agency metadata. The companion skills use the host's available tools and fail explicitly when a dependency is unavailable. Runtime availability, invocation, and behavior must be checked separately in each engine. Cross-platform runtime behavior is also not yet verified.
 
-The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills are optional external helpers, not prerequisites; `drafting-voice` is also optional. The legacy collector and Argus/Athena clients are conditional integrations, not dependencies. No credentials, user data, or server implementations are bundled.
+The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills are optional external helpers, not prerequisites. A legacy collector or another desktop client is not required. No credentials, user data, or server implementations are bundled.
 
 ## MCP connections
 
-The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and read-only filtering. Specify the organization in each Azure DevOps tool call. These filters limit the Azure DevOps tools exposed by this connection; they do not grant permissions. WorkIQ can expose other operations, so the refresh's read-only rule still applies.
+The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and `X-MCP-Readonly` set to `"false"`. This disables read-only tool filtering and may expose write-capable tools, subject to the signed-in account's permissions and host approvals. Specify the organization in each Azure DevOps tool call. Refresh collection remains read-only; exposing write-capable tools does not authorize their use during a refresh.
 
 Sign in to Copilot using `copilot login`, then use `/mcp` in the loaded interactive
 session to inspect and authenticate `workiq` and `ado` through the host's normal consent
@@ -89,9 +98,11 @@ flow. The host must support their HTTP MCP and OAuth settings. WorkIQ requires a
 eligible Microsoft 365 work account, applicable licensing, and tenant-approved consent;
 Azure DevOps remote MCP requires an Entra-backed organization, project membership, and
 permission to read the requested resources. Your tenant's policy may require administrator
-consent. No Agency account is involved. WorkIQ's OAuth application ID in `.mcp.json` is
-public client metadata, not a credential. Never add tokens, client secrets, or PATs to
-the distributable.
+consent. No Agency account is involved. WorkIQ's `oauthClientId` is intentionally blank
+in the distributable. Configure the appropriate OAuth client registration through your
+host's supported MCP settings before signing in; the bundled definition alone does not
+provide a configured OAuth client. Never add tokens, client secrets, or PATs to the
+distributable.
 
 WorkIQ's OAuth fields are host-specific; Claude Code and other hosts require separate
 verification. If the host already supplies either server, avoid duplicate connections.
@@ -103,22 +114,29 @@ Provider documentation: [WorkIQ hosted MCP](https://github.com/microsoft/work-iq
 
 ## Repository layout
 
-The repository root is the plugin root:
+Plugin metadata is separated from app source and build tooling:
 
 ```text
-.claude-plugin/plugin.json     Shared plugin manifest for both engines
-.mcp.json                      Hosted WorkIQ and read-only ADO connections
-agency.json                    Optional Agency identity, engines, and owners
+plugin/.claude-plugin/plugin.json  Shared plugin manifest for both engines
+plugin/agency.json             Optional Agency identity, engines, and owners
+.mcp.json                      Hosted WorkIQ and ADO connections
 package.json                   Root build, test, and packaging commands
 skills/                        Companion skills and snapshot validator
 src/                           React canvas UI
 server/                        Canvas extension and local HTTP server
 shared/                        Shared types and ordering
 tests/                         Canvas and packaging tests
+eslint.config.js               TypeScript, React Hooks, and client/server boundary rules
+vite.config.ts                 Client build and route generation
+vitest.config.ts               Isolated Node-environment tests and watch triggers
 REFRESH.md                     Refresh playbook
 ```
 
-The app source and tooling live directly at the repository root. There is no source `extensions/` wrapper. Copilot manages its own installed extension location; packaging generates the conventional `extensions/<name>/extension.mjs` layout only inside the distribution, keeping its `dist/` and `REFRESH.md` beside the entry point.
+The app source and tooling live directly at the repository root. `.mcp.json` stays at
+the root for standalone CLI sessions and is also copied into the package. `plugin/`
+contains source manifests, not a loadable runtime. There is no source `extensions/`
+wrapper. Packaging copies the manifests to the distribution root and generates
+`extensions/<name>/extension.mjs`, keeping `dist/` and `REFRESH.md` beside the entry point.
 
 ## Build and package
 
@@ -128,8 +146,12 @@ Install Node.js 22.18 or later and npm. Python 3 is needed for snapshot validati
 npm ci
 npm run build
 npm run typecheck
+npm run lint
 npm test
 ```
+
+Dependencies resolve through the public npm registry configured in `.npmrc`. The
+lockfile uses public registry URLs and does not require a company package feed.
 
 The build produces `extension.mjs` and `dist/` at the repository root; both are generated locally and excluded from Git. `npm run dev` watches and rebuilds the client; it is not an HTTP dev server. Rebuild the server with `npm run build` after server changes.
 
@@ -157,7 +179,7 @@ The package uses an explicit inventory for skills/resources and accepts only has
 client assets of supported types. Unexpected client files, symbolic links, missing
 resources, invalid metadata, unsupported SDK imports, or altered MCP connection settings
 fail packaging without replacing the last good package. Extra source skill files such
-as local data, tests, and caches are not copied. `agency.json` is copied unchanged when
+as local data, tests, and caches are not copied. `plugin/agency.json` is copied unchanged when
 present but may be absent.
 
 Validate the generated directory without Agency:
@@ -171,19 +193,59 @@ node scripts\package-plugin.mjs --validate 'C:\Plugins\project-intel'
 This checks the required inventory and known manifest/MCP/runtime contract; it is not
 a general-purpose secret scanner or proof of service authentication. Maintainers must
 still review the bundled source and built assets for embedded secrets. Package validation
-is a reusable gate for release publishing (#15) and PR CI (#16), whose workflows remain
-separate work. Packaging does not install globally, publish, or modify an existing
+is used by release publishing and PR CI. Packaging does not install globally, publish, or modify an existing
 Copilot installation.
 
 Do not load the source checkout expecting a canvas: only the generated package has the runtime discovery layout. Do not assume a Git-based plugin install runs npm or produces the ignored artifacts. Distribute the generated plugin directory instead.
 
+## Editor, lint, and test configuration
+
+`.gitattributes` normalizes source files to LF and marks media/archives as binary.
+`plugin/.gitattributes` disables text conversion, filters, and keyword expansion for
+plugin metadata so packaging preserves the committed bytes. `.editorconfig` uses
+two-space indentation (four for Python), UTF-8, and LF without trimming Markdown's
+significant trailing spaces.
+
+`npm run lint` checks TypeScript/JavaScript, React Hooks, and client/server import
+boundaries; generated bundles, package output, coverage, dependencies, and the generated
+route tree are excluded. TypeScript correctness is checked separately by
+`npm run typecheck`. Both checks run in PR CI and before release packaging.
+
+`npm run test:unit` runs the existing canvas, server, and packaging suites in Vitest
+with isolated Node fork workers. `npm run test:watch` watches those suites, including
+source and resource changes read by subprocesses or directly from disk.
+`npm run test:python` runs the snapshot-validator and release suites.
+`npm test` runs both groups. Vite's production manifest remains enabled because package
+validation uses it to verify all client chunks.
+
 ## Versioned GitHub releases
 
-The **Release plugin** workflow runs only on pushed `v*` tags, not PR events. It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm test`, and `npm run package`. Only its publication job has `contents: write`; it does not install dependencies or rebuild. npm remains private; no npm or marketplace publication is performed.
+The **Release plugin** workflow uses version-based automatic releases: a change to
+`package.json` on `main` releases an untagged minor/major version (patch component zero).
+The daily run at 22:00 UTC and manual **Run workflow** runs also release patch versions.
+Manual runs must target the default branch. Pushed `v*` tags remain supported for explicit
+releases, including release candidates. PR events never publish.
 
-`package.json` is the version authority. Before tagging, update its `version`, both the top-level and `packages[""]` versions in `package-lock.json`, and `.claude-plugin/plugin.json` to the same value. Preserve the existing `agency.json` plugin identity. Supported tags are exactly `vX.Y.Z` for stable releases or `vX.Y.Z-rc.N` for release candidates, with no leading zeroes in numeric components. For example, metadata version `0.2.0-rc.1` requires tag `v0.2.0-rc.1`; it becomes a GitHub prerelease.
+It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
+and `npm run package`. Only its publication job has `contents: write`; that job does not
+install dependencies or rebuild. npm remains private; no npm or marketplace publication
+is performed.
 
-Merge the version change and workflow into the default branch through the repository's normal review process **before** tagging that exact commit:
+`package.json` is the version authority. Update its `version`, both the top-level and
+`packages[""]` versions in `package-lock.json`, and `plugin/.claude-plugin/plugin.json`
+to the same value. Preserve the existing `plugin/agency.json` identity. Supported tags
+are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RCs become GitHub prereleases.
+Merge through the normal review process; automatic publication creates the tag at the
+verified commit only after the build succeeds. Existing complete releases are verified
+and skipped; incomplete published releases fail, while matching drafts can resume.
+
+To publish the current version immediately after merging, use:
+
+```powershell
+gh workflow run release.yml --repo Darnellicious/project-intel --ref main
+```
+
+Alternatively, explicitly tag a merged commit:
 
 ```powershell
 git fetch origin
@@ -218,7 +280,10 @@ Publication starts as a draft with generated GitHub release notes. Upload or ver
 
 Archive timestamps, ownership, and permissions are normalized to reduce rebuild differences, but changed toolchains/dependency resolution can still change binaries. If a draft contains different or unexpected assets, inspect the failed run and draft first. A maintainer may explicitly delete that **unpublished draft** in GitHub and rerun the original tag's workflow after resolving the cause. Never move an existing release tag or replace published binaries; publish a new version for corrections. A failed build before draft creation creates no release. API/authentication failures are errors, not evidence that a release is absent.
 
-**Required post-merge gate:** publish an RC before the first stable release. Inspect the successful Actions run, download both assets from that GitHub prerelease, verify the checksum, inspect/extract its contents, and check/load the extracted plugin using the commands above. Keep the stable release blocked until that rehearsal succeeds. Local tests do not exercise real GitHub publication, hosted-runner behavior, host invocation, or live MCP access.
+After the first publication, inspect the successful Actions run, download both assets,
+verify the checksum, and check/load the extracted plugin using the commands above.
+An RC can be used to rehearse publication. Local tests do not exercise real GitHub
+publication, hosted-runner behavior, host invocation, or live MCP access.
 
 ## Use the skills and dashboard
 
@@ -257,7 +322,7 @@ Open the printed `http://127.0.0.1:.../` URL in a local browser. The service bin
 
 Viewing existing snapshots, editing project settings, and local triage do not require a running agent. Refresh, follow-up, and backlog drafting **do** require the GitHub Copilot CLI executable `copilot` on `PATH`, a Copilot entitlement, and a signed-in CLI (`copilot login`). Standalone refresh additionally needs Python 3 (`python3` on macOS/Linux, `python` on Windows) for the bundled snapshot validator. A fresh non-interactive CLI session is started for each action; an existing Copilot app conversation is not used. Refresh waits for the agent to finish (up to 30 minutes), validates each requested snapshot, restores any previous snapshot for that date on failure, and reports errors in the UI. Draft responses appear on the corresponding card; they are not sent or filed. Review all agent output and source coverage before relying on it.
 
-Standalone collection is **not offline**. Before refreshing, configure and authenticate WorkIQ and, for projects using ADO, Azure DevOps in the CLI session. The external `workiq` skill is optional. Review and trust this checkout in an interactive CLI session so its `.mcp.json` can be loaded. Use `/mcp` there to verify and sign in to the `workiq` and `ado` connections, and check that the account has the needed tenant consent, licensing, organization access, and source permissions. See [CLI MCP setup](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) and the provider documentation above. The standalone agent uses the server names `workiq` and `ado`; its non-interactive tool approvals cover file reads/writes, WorkIQ `retrieve`, `ask`, and `list_agents`, and ADO `wit_work_item`, `search_workitem`, and `wit_query`. The ADO connection must retain the read-only `wit` settings in `.mcp.json`. Server tool names and OAuth support depend on the installed CLI and provider; verify them in that session. The refresh falls back to WorkIQ directly rather than running the legacy PowerShell script in standalone mode.
+Standalone collection is **not offline**. Before refreshing, configure and authenticate WorkIQ and, for projects using ADO, Azure DevOps in the CLI session. The external `workiq` skill is optional. Review and trust this checkout in an interactive CLI session so its `.mcp.json` can be loaded. Use `/mcp` there to verify and sign in to the `workiq` and `ado` connections, and check that the account has the needed tenant consent, licensing, organization access, and source permissions. See [CLI MCP setup](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) and the provider documentation above. The standalone agent uses the server names `workiq` and `ado`; its non-interactive tool approvals cover file reads/writes, WorkIQ `retrieve`, `ask`, and `list_agents`, and ADO `wit_work_item`, `search_workitem`, and `wit_query`. Those ADO approvals remain limited to the read tools even though `.mcp.json` disables read-only tool filtering. Server tool names and OAuth support depend on the installed CLI and provider; verify them in that session. The refresh falls back to WorkIQ directly rather than running the legacy PowerShell script in standalone mode.
 
 Standalone actions grant the agent permission to write local files in its allowed directories and to use those listed MCP tools without interactive approval. Review the CLI's own saved permissions and workspace configuration before use. The playbook instructs the agent not to send messages or modify ADO; MCP connections and permissions must enforce the intended access, too. Do not expose the loopback service through a proxy or port forwarding to untrusted users.
 
@@ -286,7 +351,7 @@ pull request targeting `main` is opened, updated, or reopened, including fork PR
 It uses Ubuntu, Node.js 22.x, and Python 3.13 with read-only repository permissions
 and no secrets. Superseded runs are canceled; each job has a 15-minute timeout.
 
-The check runs `npm ci`, `npm run typecheck`, `npm test` (including packaging and
+The check runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` (including packaging and
 Python snapshot-validator tests), `npm run package` (including the client/server
 build), and `node scripts/verify-package.mjs`. Each step must succeed. The last
 step checks the actual generated plugin for required metadata, skills, runtime
@@ -298,6 +363,7 @@ To reproduce the checks locally with Node.js 22.18 or later and Python 3:
 ```powershell
 npm ci
 npm run typecheck
+npm run lint
 npm test
 npm run package
 node scripts/verify-package.mjs
@@ -315,7 +381,7 @@ Optional Agency consumers can still run `agency plugin check .\.output\project-i
 against a package containing the preserved `agency.json`. That check only validates
 Agency metadata; it is not a prerequisite or proof of standard runtime compatibility.
 
-`npm run typecheck` checks the canvas types. `npm test` runs the Node canvas and packaging tests plus Python snapshot-validator and release tests. Release tests use temporary Git repositories and simulated GitHub responses, not real publication; these checks do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
+`npm run typecheck` checks the canvas and build/test configuration types. `npm test` runs the Vitest canvas and packaging tests plus Python snapshot-validator and release tests. Release tests use temporary Git repositories and simulated GitHub responses, not real publication; these checks do not test live M365/ADO access or host skill triggering. No Pester harness or help navigator is configured.
 
 ### Recorded non-Agency smoke results
 
@@ -366,6 +432,20 @@ For an interactive smoke check, set `PROJECT_INTEL_DATA` to a disposable absolut
 
 By default, the canvas keeps configuration, snapshots, digests, triage state, and project notes under `Documents\CopilotAutomations\project-intel` in the user's home directory. Set `PROJECT_INTEL_DATA` to use another directory. Existing data is not included in this repository.
 
+Prefer a data directory outside the checkout. If local development requires one
+inside it, use the ignored `.project-intel-data` directory:
+
+```powershell
+$env:PROJECT_INTEL_DATA = Join-Path (Get-Location) '.project-intel-data'
+npm start
+```
+
+`.gitignore` also excludes runtime configuration and `snapshots/`, `digests/`, and
+`notes/` at the repository root as a precaution. Arbitrary custom data paths are not
+automatically ignored; check `git status` before committing and never commit collected
+project data, credentials, tenant-specific configuration, or private source links.
+The plugin package uses an explicit resource allowlist rather than copying local data.
+
 Project notes are saved as Markdown files in `notes/`, named by the SHA-256 hash of the stable project ID. They are separate from refresh-owned `snapshots/` and `digests/` and remain associated with the project when it is renamed.
 
 New configurations start without a name or projects; add them in the canvas settings. If a legacy `projects.json` exists in the data directory, its projects are imported on first initialization without modifying that file.
@@ -377,4 +457,5 @@ remain readable; collection failures leave the last published snapshot intact.
 
 ## Ownership
 
-Primary: Darnell McMurrian. Secondary: Dade Cook. Confirmed work contacts are recorded in the plugin metadata. Preserve the existing `pluginId` through releases and marketplace copies.
+Maintained by the Project Intel contributors through this repository. Preserve the
+existing `pluginId` through releases and marketplace copies.

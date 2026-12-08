@@ -1,0 +1,227 @@
+# Development, packaging, and releases
+
+[Documentation index](README.md) | [Architecture](ARCHITECTURE.md)
+
+## Local setup
+
+Use Node.js 22.18 or later, npm, and Python 3. The repository's `.npmrc` selects the
+public npm registry. The lockfile pins dependency versions and integrity hashes;
+company package feeds and credentials are not required by its URLs.
+
+```powershell
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run package
+node scripts\verify-package.mjs
+```
+
+If a public registry request fails, diagnose connectivity, proxy policy, and TLS
+trust. Do not disable certificate verification or reintroduce a private registry
+reference as an undocumented workaround. An offline cache can support local checks,
+but does not prove a fresh public-registry install works.
+
+## Command reference
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Watch Vite client builds; no HTTP dev server |
+| `npm start` | Start standalone source-mode server and CLI adapter |
+| `npm run build:client` | Build SPA and Vite manifest into `dist` |
+| `npm run build:server` | Bundle extension into `extension.mjs`, leaving host SDK external |
+| `npm run build` | Build both parts |
+| `npm run typecheck` | TypeScript checks for application and Vite/Vitest configuration |
+| `npm run lint` | ESLint with zero tolerated warnings |
+| `npm run test:unit` | Vitest suites in isolated Node fork workers |
+| `npm run test:watch` | Watch the Vitest suites |
+| `npm run test:python` | Snapshot/artifact and release helper suites |
+| `npm test` | Both test groups |
+| `npm run package` | Build and atomically stage the validated plugin directory |
+| `npm run validate:package` | Validate the generated plugin directory without rebuilding |
+
+Run a focused unit file when appropriate:
+
+```powershell
+npm run test:unit -- tests\packaging.test.ts
+```
+
+The Vitest configuration also reruns tests for source/resources read outside Vite's
+normal import graph, including Python helpers, skills, plugin metadata, and the README.
+Python tests remain separate; watch mode does not imply they ran.
+
+## Editing conventions
+
+`.editorconfig` defines UTF-8, LF, final newlines, two-space indentation, and four
+spaces for Python. Markdown trailing spaces are preserved.
+Root `.gitattributes` normalizes text and marks media/archives binary.
+The plugin override disables text/filter/keyword transformations to preserve bytes.
+
+ESLint checks JavaScript/TypeScript recommendations, unused variables, React Hook
+rules/dependencies, and forbidden client-to-server value imports. Generated bundles,
+dependencies, package output, coverage, and the generated route tree are excluded.
+Use type-only shared contracts where appropriate; keep browser values out of server
+implementation modules and vice versa.
+
+Do not hand-edit `src/routeTree.gen.ts`. Vite's TanStack router plugin generates it
+before the React transform. Keep `build.manifest: true`: package validation relies
+on the manifest to verify imported and dynamic client chunks.
+
+## Change checklist
+
+| Change | Related contracts to inspect |
+| --- | --- |
+| UI route | File-based route, API hook, navigation, generated route tree |
+| HTTP endpoint | Common Host/Origin checks, route validation, errors, local API docs |
+| Snapshot field | Shared types, tolerant reader, strict validator, merge helper, playbook, tests |
+| Item identity/status | Previous-snapshot retention, cited transitions, local triage keys |
+| Ordering | Shared order helper, item/backlog families, filtered moves, pins |
+| Authentication | Actual host/client implementation and public provider configuration; no parallel credential cache |
+| Packaged resource | Explicit inventory, package validator, release archive rules, tests |
+| Version | Package manifest, lockfile root versions, plugin manifest |
+
+Keep tests focused on introduced or fixed behavior. Use temporary data directories
+and synthetic evidence; automated checks must not depend on live mailbox/project access.
+
+## Distribution layout
+
+Source manifests live under `plugin`, while skills, app source, shared code, and
+tooling remain at the repository root. Packaging maps only approved resources to:
+
+```text
+.output/project-intel/
+  .claude-plugin/plugin.json
+  agency.json
+  .mcp.json
+  README.md
+  LICENSE
+  skills/...
+  extensions/project-intel/
+    extension.mjs
+    dist/index.html
+    dist/.vite/manifest.json
+    dist/assets/...
+    REFRESH.md
+```
+
+[`package-plugin.mjs`](../scripts/package-plugin.mjs) validates the explicit resource
+inventory, nonempty files, conventional manifest locations, expected MCP settings,
+host SDK import, and hashed asset/manifest relationships. Symlinks and unexpected
+client assets are rejected. A failed stage leaves the previous package in place.
+
+The distributed WorkIQ `oauthClientId` must remain blank, and the expected ADO header
+is currently `"false"`. A configured developer client ID or secret-bearing MCP setting
+must not enter a release.
+
+The documentation in this directory is maintained in the repository, not copied into
+the plugin. Root README links to it through repository URLs so installed copies do
+not acquire broken local `docs` links.
+
+To check an extracted plugin:
+
+```powershell
+node scripts\package-plugin.mjs --validate 'C:\Plugins\project-intel'
+```
+
+The separate [`verify-package.mjs`](../scripts/verify-package.mjs) gate checks the
+generated directory's top-level layout and required runtime/resources. These checks
+do not establish secret-free generated code, live service access, or host compatibility.
+
+## Continuous integration
+
+Pull-request CI targets `main` for opened, synchronized, and reopened PRs.
+It uses Ubuntu, Node.js 22.x, Python 3.13, read-only repository permissions, and a
+15-minute job timeout. Superseded PR runs are canceled.
+
+The job installs locked dependencies, type-checks, lints, runs Vitest/Python suites,
+builds/packages, and verifies the distributable. Maintainers can require its
+**Validate** check through repository protection; the workflow does not configure
+branch protection itself.
+
+## Versioning and release triggers
+
+`package.json` is the version authority. Align these values:
+
+- `package.json` -> `version`.
+- `package-lock.json` -> top-level `version` and `packages[""].version`.
+- `plugin/.claude-plugin/plugin.json` -> `version`.
+
+Preserve the existing public plugin identity in `plugin/agency.json`.
+Supported release tags are exactly `vX.Y.Z` or `vX.Y.Z-rc.N` without leading zeroes.
+RC versions are published as prereleases.
+
+| Trigger | Release eligibility |
+| --- | --- |
+| Push to `main` changing `package.json` | Current version with patch component zero |
+| Daily schedule, 22:00 UTC | Current version, including patches |
+| Manual workflow on default branch | Current version, including patches |
+| Pushed `v*` tag | Explicit tagged version, subject to strict metadata and ancestry validation |
+| PR event | Never publishes |
+
+An existing complete release is verified and skipped by normal version planning.
+Matching incomplete drafts or tags left before publication can be retried using their
+tagged commit. Conflicting metadata or published assets fail rather than being replaced.
+Explicit tag events require the remote tag to still exist and resolve to the checked-out
+event commit; only automatic/manual version planning can select an existing tagged commit.
+
+To request the current version after merging:
+
+```powershell
+gh workflow run release.yml --repo Darnellicious/project-intel --ref main
+```
+
+The workflow definition must first be present on the target branch. A local edit
+does not change the hosted workflow or publish a release.
+
+## Release pipeline and invariants
+
+1. **Check:** validate metadata, determine the version/tag and exact commit, and
+   distinguish a missing tag from a failed lookup.
+2. **Build:** check out that commit, validate default-branch ancestry, install,
+   type-check, lint, test, build, and package.
+3. **Archive:** create a deterministic tar/gzip payload and checksum, then inspect
+   the archive's inventory and source metadata.
+4. **Transfer:** upload the verified outputs as a workflow artifact with seven-day
+   retention; publication downloads that successful build's artifact ID.
+5. **Publish:** revalidate commit ancestry, create an absent tag without moving an
+   existing one, create/resume a draft release, verify uploaded asset bytes, then
+   make the draft public.
+
+Only the publication job receives `contents: write`. It does not install dependencies
+or rebuild. Release runs are serialized without canceling the active publication.
+The archive has one `project-intel` root and includes hidden manifest/MCP files.
+
+For a local archive check after packaging:
+
+```powershell
+python scripts\release-plugin.py archive --tag v0.1.0
+python scripts\release-plugin.py verify --tag v0.1.0
+```
+
+Replace the example tag with the version in the checkout. This creates local files
+under `.output/releases`; it does not publish anything.
+
+## Failure handling and live acceptance
+
+An upload/verification failure leaves a draft unpublished. A retry can add missing
+assets only when existing identity, status, and bytes match. It never uses an overwrite
+option. A matching published release is left unchanged; an incomplete or conflicting
+published release is an error.
+
+Do not move published tags or replace binaries. Publish a new version for corrections.
+If a failed unpublished draft has conflicting assets, inspect it and the failed run
+before explicitly deleting that draft. After workflow artifact expiry, rerun the build
+instead of assuming the previous artifact remains available.
+
+After publication, inspect Actions, download both assets, verify the checksum, and
+load the extracted plugin in the intended host. Local tests do not exercise actual
+GitHub publication, provider OAuth, host invocation, or real source correctness.
+An RC is useful for a publication rehearsal but is not an automatic production-readiness
+certificate.
+
+## Documentation maintenance
+
+Update the relevant guide with behavior changes, not just the root README.
+Keep examples synthetic, use reserved example URLs, avoid corporate contacts/internal
+feeds/tenant identifiers, and distinguish implemented behavior from desired behavior.
+Check relative links and validate complete snapshot examples with the bundled validator.
