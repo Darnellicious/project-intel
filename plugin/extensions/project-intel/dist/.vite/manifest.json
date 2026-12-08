@@ -1,0 +1,73 @@
+{
+  "_BacklogCard-DVrq9dA3.js": {
+    "file": "assets/BacklogCard-DVrq9dA3.js",
+    "name": "BacklogCard",
+    "imports": [
+      "index.html",
+      "_SortableList-CT8fJrux.js"
+    ]
+  },
+  "_SortableList-CT8fJrux.js": {
+    "file": "assets/SortableList-CT8fJrux.js",
+    "name": "SortableList",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-CogQaQUx.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "dynamicImports": [
+      "src/routes/index.tsx?tsr-split=component",
+      "src/routes/backlog.tsx?tsr-split=component",
+      "src/routes/settings.tsx?tsr-split=component",
+      "src/routes/project.$id.tsx?tsr-split=component"
+    ],
+    "css": [
+      "assets/index-9C3J1cBx.css"
+    ]
+  },
+  "src/routes/backlog.tsx?tsr-split=component": {
+    "file": "assets/backlog-C-hgZWUi.js",
+    "name": "backlog",
+    "src": "src/routes/backlog.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_BacklogCard-DVrq9dA3.js",
+      "_SortableList-CT8fJrux.js"
+    ]
+  },
+  "src/routes/index.tsx?tsr-split=component": {
+    "file": "assets/index-B6raOKTj.js",
+    "name": "index",
+    "src": "src/routes/index.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_SortableList-CT8fJrux.js"
+    ]
+  },
+  "src/routes/project.$id.tsx?tsr-split=component": {
+    "file": "assets/project._id-D554m5_x.js",
+    "name": "project._id",
+    "src": "src/routes/project.$id.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_SortableList-CT8fJrux.js",
+      "_BacklogCard-DVrq9dA3.js"
+    ]
+  },
+  "src/routes/settings.tsx?tsr-split=component": {
+    "file": "assets/settings-0HrylG1r.js",
+    "name": "settings",
+    "src": "src/routes/settings.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html"
+    ]
+  }
+}

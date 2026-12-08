@@ -1,0 +1,18 @@
+{
+  "name": "project-intel",
+  "owner": {
+    "name": "Project Intel contributors"
+  },
+  "metadata": {
+    "description": "Project Intel skills and interactive Copilot canvas."
+  },
+  "plugins": [
+    {
+      "name": "project-intel",
+      "source": "./plugin",
+      "description": "Prioritize project activity, actions, risks, decisions, and backlog candidates from Microsoft 365 and Azure DevOps.",
+      "category": "productivity",
+      "keywords": ["project-intel", "m365", "azure-devops", "dashboard"]
+    }
+  ]
+}

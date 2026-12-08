@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "workiq": {
+      "type": "http",
+      "url": "https://workiq.svc.cloud.microsoft/mcp",
+      "oauthClientId": "",
+      "oauthPublicClient": true,
+      "auth": {
+        "redirectPort": 12798
+      }
+    },
+    "ado": {
+      "type": "http",
+      "url": "https://mcp.dev.azure.com/",
+      "headers": {
+        "X-MCP-Toolsets": "wit,repos",
+        "X-MCP-Readonly": "false"
+      }
+    }
+  }
+}

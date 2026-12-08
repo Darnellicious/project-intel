@@ -8,7 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist/", ".output/", "coverage/", "test-results/", "extension.mjs",
-      "src/routeTree.gen.ts", "**/node_modules/",
+      "src/routeTree.gen.ts", "**/node_modules/", "plugin/extensions/",
     ],
   },
   js.configs.recommended,

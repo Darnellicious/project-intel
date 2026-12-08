@@ -39,6 +39,8 @@ but does not prove a fresh public-registry install works.
 | `npm test` | Both test groups |
 | `npm run package` | Build and atomically stage the validated plugin directory |
 | `npm run validate:package` | Validate the generated plugin directory without rebuilding |
+| `npm run sync:marketplace` | Build, validate, and refresh the checked-in `plugin` directory |
+| `npm run check:marketplace` | Compare the marketplace plugin against the current build without rewriting it |
 
 Run a focused unit file when appropriate:
 
@@ -85,8 +87,10 @@ and synthetic evidence; automated checks must not depend on live mailbox/project
 
 ## Distribution layout
 
-Source manifests live under `plugin`, while skills, app source, shared code, and
-tooling remain at the repository root. Packaging maps only approved resources to:
+Source manifests live under `plugin`, while canonical skills, app source, shared code,
+and tooling remain at the repository root. `.github/plugin/marketplace.json` points
+to `./plugin`, which also contains checked-in distribution resources so Git-based
+installation needs no build. Packaging maps only approved resources to:
 
 ```text
 .output/project-intel/
@@ -108,6 +112,15 @@ tooling remain at the repository root. Packaging maps only approved resources to
 inventory, nonempty files, conventional manifest locations, expected MCP settings,
 host SDK import, and hashed asset/manifest relationships. Symlinks and unexpected
 client assets are rejected. A failed stage leaves the previous package in place.
+
+After editing app source, skills, MCP settings, the root README, or plugin metadata,
+run `npm run sync:marketplace` and commit the resulting `plugin` changes too.
+Only `.claude-plugin/plugin.json`, `agency.json`, and `.gitattributes` are maintained
+directly under `plugin`; other files are generated copies. The sync preserves
+`.gitattributes`, removes obsolete hashed client assets, and rejects unexpected
+files or symlinks. `npm run check:marketplace` compares the checked-in copy byte for
+byte with a validated package from the current build. Both PR and release CI run
+this check after packaging.
 
 The distributed WorkIQ `oauthClientId` must remain blank, and the expected ADO header
 is currently `"false"`. A configured developer client ID or secret-bearing MCP setting

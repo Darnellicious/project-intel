@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from "vitest";
 import { fileURLToPath } from "node:url";
 import { packagePlugin, validatePlugin } from "../scripts/package-plugin.mjs";
 import { verifyPackage } from "../scripts/verify-package.mjs";
+import { syncMarketplace } from "../scripts/sync-marketplace.mjs";
 
 const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtime = "extensions/project-intel";
@@ -251,6 +252,55 @@ test("installed Python helpers retain resources, validate synthetic candidates, 
 
 test("verifies the generated distributable", () => {
   assert.doesNotThrow(() => verifyPackage(packagePlugin(root)));
+});
+
+function marketplace(): void {
+  write(".github/plugin/marketplace.json",
+    readFileSync(path.join(sourceRoot, ".github/plugin/marketplace.json"), "utf8"));
+}
+
+test("marketplace points to a complete, self-contained plugin and detects stale resources", () => {
+  marketplace();
+  write("plugin/.gitattributes", "* -text -filter -ident\n");
+  assert.throws(() => syncMarketplace(root, { check: true }), /out of date/);
+  syncMarketplace(root);
+  assert.doesNotThrow(() => verifyPackageAfterMetadata());
+  assert.doesNotThrow(() => syncMarketplace(root, { check: true }));
+  write("plugin/extensions/project-intel/dist/assets/obsolete-12345678.js", "old chunk");
+  assert.throws(() => syncMarketplace(root, { check: true }), /out of date/);
+  write("dist/assets/app-12345678.js", "new chunk");
+  syncMarketplace(root);
+  assert.equal(existsSync(path.join(root, "plugin/extensions/project-intel/dist/assets/obsolete-12345678.js")), false);
+  assert.equal(readFileSync(path.join(root, "plugin/extensions/project-intel/dist/assets/app-12345678.js"), "utf8"), "new chunk");
+  assert.equal(readFileSync(path.join(root, "plugin/.gitattributes"), "utf8"), "* -text -filter -ident\n");
+  write("plugin/.mcp.json", "{}");
+  assert.throws(() => syncMarketplace(root, { check: true }), /out of date/);
+  syncMarketplace(root);
+  assert.doesNotThrow(() => syncMarketplace(root, { check: true }));
+});
+
+function verifyPackageAfterMetadata(): void {
+  rmSync(path.join(root, "plugin/.gitattributes"));
+  try {
+    validatePlugin(path.join(root, "plugin"));
+    verifyPackage(path.join(root, "plugin"));
+  } finally {
+    write("plugin/.gitattributes", "* -text -filter -ident\n");
+  }
+}
+
+test("marketplace sync rejects invalid catalogs, unexpected files, and linked destinations", () => {
+  marketplace();
+  write(".github/plugin/marketplace.json", '{"name":"project-intel","owner":{"name":"Test"},"plugins":[{"name":"project-intel","source":"../elsewhere"}]}');
+  assert.throws(() => syncMarketplace(root), /Invalid Project Intel marketplace/);
+  marketplace();
+  write("plugin/private.json", "do not remove");
+  assert.throws(() => syncMarketplace(root), /Unexpected marketplace resource/);
+  assert.equal(readFileSync(path.join(root, "plugin/private.json"), "utf8"), "do not remove");
+  rmSync(path.join(root, "plugin/private.json"));
+  mkdirSync(path.join(root, "private"));
+  symlinkSync(path.join(root, "private"), path.join(root, "plugin/extensions"), process.platform === "win32" ? "junction" : "dir");
+  assert.throws(() => syncMarketplace(root), /Linked marketplace resource/);
 });
 
 test("archives and verifies a generated package with the Vite manifest", () => {
