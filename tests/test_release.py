@@ -3,10 +3,12 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -72,7 +74,7 @@ class ReleaseTests(unittest.TestCase):
         for name, content in self.files.items():
             self.write(self.stage / name, content)
             if name in release.ROOT_FILES:
-                self.write(self.root / name, content)
+                self.write(self.root / release.SOURCE_FILES[name], content)
         self.write(self.root / "package.json", json.dumps({
             "name": "project-intel", "version": TAG[1:], "private": True,
         }).encode())
@@ -118,6 +120,74 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.version_for(tag)
 
+    def test_release_policy_for_push_daily_manual_and_explicit_tags(self):
+        for version in ["1.0.0", "1.2.0", "1.2.3", "1.2.3-rc.1"]:
+            for name in ["package.json", "package-lock.json", "plugin/.claude-plugin/plugin.json"]:
+                file = self.root / name
+                data = json.loads(file.read_bytes())
+                data["version"] = version
+                if name == "package-lock.json":
+                    data["packages"][""]["version"] = version
+                file.write_text(json.dumps(data))
+            for event in ["push", "schedule", "workflow_dispatch"]:
+                with self.subTest(version=version, event=event), \
+                        patch.object(release, "run", return_value=SHA), \
+                        patch.object(release, "remote_tag_commit", return_value=None):
+                    plan = release.plan_release(self.root, event, self.github)
+                    self.assertEqual(plan["tag"], "v" + version)
+                    self.assertEqual(plan["sha"], SHA)
+                    self.assertEqual(plan["needs_release"], event != "push" or version.split("-")[0].endswith(".0"))
+                    self.assertTrue(release.plan_release(self.root, event, self.github, "v" + version)["needs_release"])
+
+    def test_planning_checks_published_assets_and_resumes_existing_tag(self):
+        self.github.assets = self.bundle()
+        self.draft()
+        with patch.object(release, "run", return_value="b" * 40), \
+                patch.object(release, "remote_tag_commit", return_value=SHA):
+            plan = release.plan_release(self.root, "workflow_dispatch", self.github)
+            self.assertEqual(plan, {"tag": TAG, "sha": SHA, "needs_release": True})
+            self.github.release["draft"] = False
+            self.assertFalse(release.plan_release(self.root, "schedule", self.github)["needs_release"])
+            self.github.assets.pop(next(iter(self.github.assets)))
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                release.plan_release(self.root, "schedule", self.github)
+        self.assertEqual(self.github.writes, [])
+
+    def test_planning_propagates_api_errors_and_corrupt_assets(self):
+        self.github.assets = self.bundle()
+        self.draft()
+        self.github.release["draft"] = False
+        with patch.object(release, "run", return_value=SHA), \
+                patch.object(release, "remote_tag_commit", return_value=SHA):
+            self.github.fail_list = True
+            with self.assertRaisesRegex(RuntimeError, "API denied"):
+                release.plan_release(self.root, "schedule", self.github)
+            self.github.fail_list = False
+            self.github.corrupt_download = True
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                release.plan_release(self.root, "schedule", self.github)
+        self.assertEqual(self.github.writes, [])
+
+    def test_tag_lookup_distinguishes_absence_from_errors(self):
+        with patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 2)):
+            self.assertIsNone(release.remote_tag_commit(self.root, TAG))
+        with patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 128)):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.remote_tag_commit(self.root, TAG)
+
+    def test_tag_creation_never_moves_existing_tags(self):
+        with patch.object(release, "remote_tag_commit", side_effect=[None, SHA]), \
+                patch.object(self.github, "api", return_value={}) as api:
+            release.ensure_tag(self.root, TAG, SHA, self.github)
+            api.assert_called_once_with("/git/refs", "POST", {"ref": "refs/tags/" + TAG, "sha": SHA})
+        with patch.object(release, "remote_tag_commit", return_value=SHA), \
+                patch.object(self.github, "api") as api:
+            release.ensure_tag(self.root, TAG, SHA, self.github)
+            api.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "refusing to move"):
+                release.ensure_tag(self.root, TAG, "b" * 40, self.github)
+            api.assert_not_called()
+
     def test_all_version_fields_and_identity_must_agree(self):
         release.source_metadata(self.root, TAG)
         for name, value in [
@@ -129,7 +199,7 @@ class ReleaseTests(unittest.TestCase):
             (".claude-plugin/plugin.json", {"name": "project-intel", "version": "1.2.3"}),
             ("agency.json", {"pluginId": "different-plugin"}),
         ]:
-            path = self.root / name
+            path = self.root / release.SOURCE_FILES.get(name, name)
             original = path.read_bytes()
             with self.subTest(name=name, value=value):
                 path.write_text(json.dumps(value))
@@ -223,7 +293,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_stable_release_is_not_prerelease(self):
         stable = "v1.2.3"
-        for file in [self.root / ".claude-plugin/plugin.json", self.stage / ".claude-plugin/plugin.json",
+        for file in [self.root / "plugin/.claude-plugin/plugin.json", self.stage / ".claude-plugin/plugin.json",
                      self.root / "package.json", self.root / "package-lock.json"]:
             file.write_bytes(file.read_bytes().replace(TAG[1:].encode(), stable[1:].encode()))
         release.create_bundle(self.root, self.directory, stable)
@@ -292,16 +362,28 @@ class ReleaseTests(unittest.TestCase):
         git("init", "--initial-branch=main")
         git("config", "user.email", "test@example.invalid")
         git("config", "user.name", "Release test")
-        git("add", "package.json", "package-lock.json", ".claude-plugin/plugin.json",
-            "agency.json", ".mcp.json", "README.md", "LICENSE")
+        git("add", "package.json", "package-lock.json", "plugin", ".mcp.json", "README.md", "LICENSE")
         git("commit", "-m", "Approved metadata")
         sha = git("rev-parse", "HEAD")
         git("remote", "add", "origin", str(origin))
         git("push", "origin", "main")
+        self.assertIsNone(release.remote_tag_commit(self.root, TAG))
+        release.validate_commit(self.root, TAG, sha, "main", require_tag=False)
+        output = self.root / "github-output"
+        subprocess.run([
+            sys.executable, SPEC.origin, "plan", "--root", str(self.root),
+            "--event", "workflow_dispatch", "--repository", "example/project-intel",
+            "--output", str(output),
+        ], check=True, capture_output=True)
+        self.assertEqual(
+            dict(line.split("=", 1) for line in output.read_text().splitlines()),
+            {"tag": TAG, "sha": sha, "needs_release": "true"},
+        )
         for annotated in [False, True]:
             git("tag", "-f", *(["-a", "-m", "Release candidate"] if annotated else []), TAG)
             git("push", "--force", "origin", "refs/tags/" + TAG)
             release.validate_commit(self.root, TAG, sha, "main")
+            self.assertEqual(release.remote_tag_commit(self.root, TAG), sha)
         with self.assertRaisesRegex(ValueError, "no longer matches"):
             release.validate_commit(self.root, TAG, SHA, "main")
         git("checkout", "-b", "unapproved")
@@ -312,6 +394,8 @@ class ReleaseTests(unittest.TestCase):
         git("push", "--force", "origin", "refs/tags/" + TAG)
         with self.assertRaises(subprocess.CalledProcessError):
             release.validate_commit(self.root, TAG, git("rev-parse", "HEAD"), "main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.validate_commit(self.root, TAG, git("rev-parse", "HEAD"), "main", require_tag=False)
 
 
 if __name__ == "__main__":

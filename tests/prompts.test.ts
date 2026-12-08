@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { afterAll, test } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +9,7 @@ process.env.PROJECT_INTEL_DATA = dir;
 const { snapshotPath, today } = await import("../server/store.ts");
 const { refreshPrompt } = await import("../server/prompts.ts");
 
-after(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("refresh reconciliation uses today's snapshot when one already exists", () => {
   const date = today();

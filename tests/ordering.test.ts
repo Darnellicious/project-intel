@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { afterAll, beforeEach, test } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -38,7 +38,7 @@ beforeEach(() => {
   writeFileSync(snapshotPath, JSON.stringify(snapshot));
   writeFileSync(statePath, JSON.stringify({ items: {}, refresh: null }));
 });
-after(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("moves in either direction and rejects missing or identical targets", () => {
   assert.deepEqual(moveRelative(["a", "b", "c"], "c", "a", "before"), ["c", "a", "b"]);

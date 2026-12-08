@@ -163,3 +163,14 @@ __pycache__/
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Local project data and imported legacy configuration
+/.project-intel-data/
+/intel-config.json
+/projects.json
+/state.json
+/intel-config.json.*.tmp
+/state.json.*.tmp
+/snapshots/
+/digests/
+/notes/

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { afterAll, test, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,9 +16,9 @@ const dir = mkdtempSync(path.join(tmpdir(), "project-intel-notes-test-"));
 process.env.PROJECT_INTEL_DATA = dir;
 const { readProjectNotes, writeConfig } = await import("../server/store.ts");
 const { handleApi, requestRefresh } = await import("../server/api.ts");
-after(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-test("saving notes prevents an older in-flight query from overwriting the saved text", async (t) => {
+test("saving notes prevents an older in-flight query from overwriting the saved text", async () => {
   const client = new QueryClient();
   const queryKey = ["project-notes", "p"];
   client.setQueryData(queryKey, { text: "previous notes" });
@@ -27,7 +27,7 @@ test("saving notes prevents an older in-flight query from overwriting the saved 
     .catch((error: unknown) => {
       assert.ok(isCancelledError(error));
     });
-  t.mock.method(globalThis, "fetch", async () => Response.json({ text: "saved notes" }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ text: "saved notes" }));
 
   let saveNotes!: ReturnType<typeof useSaveProjectNotes>["mutateAsync"];
   function CaptureMutation() {

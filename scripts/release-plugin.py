@@ -17,6 +17,10 @@ TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER}(?:-rc\.{NUMBER})?)")
 ROOT_FILES = {
     ".claude-plugin/plugin.json", "agency.json", ".mcp.json", "README.md", "LICENSE",
 }
+SOURCE_FILES = {
+    name: "plugin/" + name if name in {".claude-plugin/plugin.json", "agency.json"} else name
+    for name in ROOT_FILES
+}
 RUNTIME = "extensions/project-intel/"
 VITE_MANIFEST = RUNTIME + "dist/.vite/manifest.json"
 REQUIRED = ROOT_FILES | {
@@ -68,12 +72,12 @@ def validate_metadata(files, tag, packaged=False):
 
 def source_metadata(root, tag):
     names = ROOT_FILES | {"package.json", "package-lock.json"}
-    files = {name: (root / name).read_bytes() for name in names}
+    files = {name: (root / SOURCE_FILES.get(name, name)).read_bytes() for name in names}
     validate_metadata(files, tag)
     return files
 
 
-def validate_commit(root, tag, sha, branch):
+def validate_commit(root, tag, sha, branch, require_tag=True):
     version_for(tag)
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Expected a full commit SHA.")
@@ -82,14 +86,71 @@ def validate_commit(root, tag, sha, branch):
         "git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
         "fetch", "--no-tags", "origin",
         "+refs/heads/" + branch + ":refs/remotes/origin/release-default",
-        "+refs/tags/" + tag + ":refs/tags/" + tag,
+        *(["+refs/tags/" + tag + ":refs/tags/" + tag] if require_tag else []),
     ], cwd=root)
-    tagged = run(["git", "rev-parse", "refs/tags/" + tag + "^{commit}"], cwd=root).strip()
     head = run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    tagged = run(["git", "rev-parse", "refs/tags/" + tag + "^{commit}"], cwd=root).strip() if require_tag else sha
     if tagged != sha or head != sha:
         raise ValueError("The tag or checkout no longer matches the event commit.")
     run(["git", "merge-base", "--is-ancestor", sha, "refs/remotes/origin/release-default"], cwd=root)
     source_metadata(root, tag)
+
+
+def remote_tag_commit(root, tag):
+    version_for(tag)
+    result = subprocess.run(
+        ["git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+         "ls-remote", "--exit-code", "--tags", "origin", "refs/tags/" + tag],
+        cwd=root, capture_output=True, text=True,
+    )
+    if result.returncode == 2:
+        return None
+    result.check_returncode()
+    run([
+        "git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+        "fetch", "--no-tags", "origin", "+refs/tags/" + tag + ":refs/tags/" + tag,
+    ], cwd=root)
+    return run(["git", "rev-parse", "refs/tags/" + tag + "^{commit}"], cwd=root).strip()
+
+
+def plan_release(root, event, github, tag=None):
+    explicit_tag = tag is not None
+    tag = tag or "v" + json.loads((root / "package.json").read_bytes())["version"]
+    version = version_for(tag)
+    source_metadata(root, tag)
+    sha = run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    plan = {"tag": tag, "sha": sha, "needs_release": False}
+    if not explicit_tag and event == "push" and version.split("-")[0].split(".")[2] != "0":
+        return plan
+    tagged = remote_tag_commit(root, tag)
+    if tagged is not None:
+        plan["sha"] = tagged
+        releases = [r for r in github.pages("/releases?per_page=100") if r["tag_name"] == tag]
+        if len(releases) > 1:
+            raise ValueError("Multiple releases use this tag; maintainer recovery is required.")
+        if releases:
+            current = releases[0]
+            if current["target_commitish"] != tagged or current["prerelease"] != ("-rc." in tag):
+                raise ValueError("Existing release target or prerelease status does not match.")
+            if not current["draft"] and not explicit_tag:
+                assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
+                names = [a["name"] for a in assets]
+                if len(names) != 2 or set(names) != set(asset_names(tag)):
+                    raise ValueError("Published release is incomplete or has unexpected assets.")
+                payload = {a["name"]: github.download(a) for a in assets}
+                verify_payload(payload, tag)
+                return plan
+    plan["needs_release"] = True
+    return plan
+
+
+def ensure_tag(root, tag, sha, github):
+    tagged = remote_tag_commit(root, tag)
+    if tagged is None:
+        github.api("/git/refs", "POST", {"ref": "refs/tags/" + tag, "sha": sha})
+        tagged = remote_tag_commit(root, tag)
+    if tagged != sha:
+        raise ValueError("Release tag does not match the verified commit; refusing to move it.")
 
 
 def safe_path(name):
@@ -165,15 +226,19 @@ def asset_names(tag):
     return archive, archive + ".sha256"
 
 
-def verify_bundle(directory, tag):
+def verify_payload(payload, tag):
     archive_name, checksum_name = asset_names(tag)
-    archive = (directory / archive_name).read_bytes()
-    checksum = (directory / checksum_name).read_bytes()
+    archive = payload[archive_name]
+    checksum = payload[checksum_name]
     expected = f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n".encode()
     if checksum != expected:
         raise ValueError("Archive checksum does not match its sidecar.")
     inspect_archive(archive, tag)
     return {archive_name: archive, checksum_name: checksum}
+
+
+def verify_bundle(directory, tag):
+    return verify_payload({name: (directory / name).read_bytes() for name in asset_names(tag)}, tag)
 
 
 def create_bundle(root, directory, tag):
@@ -296,18 +361,33 @@ def publish_release(directory, tag, sha, github):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["validate", "archive", "verify", "publish"])
-    parser.add_argument("--tag", required=True)
+    parser.add_argument("command", choices=["plan", "validate", "archive", "verify", "publish"])
+    parser.add_argument("--tag")
     parser.add_argument("--sha")
     parser.add_argument("--branch")
     parser.add_argument("--repository")
+    parser.add_argument("--event", choices=["push", "schedule", "workflow_dispatch"])
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--allow-untagged", action="store_true")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--directory", type=Path, default=Path(".output/releases"))
     args = parser.parse_args()
+    if args.command == "plan":
+        if not args.repository or not args.event or not args.output:
+            parser.error("--repository, --event, and --output are required for planning.")
+        plan = plan_release(args.root, args.event, GitHub(args.repository), args.tag)
+        with args.output.open("a", encoding="utf8") as output:
+            for key, value in plan.items():
+                output.write(f"{key}={str(value).lower() if isinstance(value, bool) else value}\n")
+        print(json.dumps(plan))
+        return
+    if not args.tag:
+        parser.error("--tag is required.")
     if args.command in {"validate", "publish"}:
         if not args.sha or not args.branch:
             parser.error("--sha and --branch are required for commit validation.")
-        validate_commit(args.root, args.tag, args.sha, args.branch)
+        validate_commit(args.root, args.tag, args.sha, args.branch,
+                        require_tag=not args.allow_untagged and args.command != "publish")
     if args.command == "archive":
         create_bundle(args.root, args.directory, args.tag)
     elif args.command == "verify":
@@ -315,7 +395,11 @@ def main():
     elif args.command == "publish":
         if not args.repository:
             parser.error("--repository is required for publication.")
-        publish_release(args.directory, args.tag, args.sha, GitHub(args.repository))
+        github = GitHub(args.repository)
+        verify_bundle(args.directory, args.tag)
+        ensure_tag(args.root, args.tag, args.sha, github)
+        validate_commit(args.root, args.tag, args.sha, args.branch)
+        publish_release(args.directory, args.tag, args.sha, github)
 
 
 if __name__ == "__main__":

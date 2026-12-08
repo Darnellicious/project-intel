@@ -3,7 +3,7 @@
     "workiq": {
       "type": "http",
       "url": "https://workiq.svc.cloud.microsoft/mcp",
-      "oauthClientId": "ba081686-5d24-4bc6-a0d6-d034ecffed87",
+      "oauthClientId": "",
       "oauthPublicClient": true,
       "auth": {
         "redirectPort": 12798
@@ -14,7 +14,7 @@
       "url": "https://mcp.dev.azure.com/",
       "headers": {
         "X-MCP-Toolsets": "wit,repos",
-        "X-MCP-Readonly": "true"
+        "X-MCP-Readonly": "false"
       }
     }
   }

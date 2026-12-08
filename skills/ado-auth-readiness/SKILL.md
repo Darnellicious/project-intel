@@ -1,6 +1,6 @@
 ---
 name: ado-auth-readiness
-description: Diagnose Azure DevOps authentication readiness across Azure CLI, MCP tools, and desktop Argus/Athena clients using read-only evidence. Use when CLI login works but PR/build-log access fails, developer credentials or Windows WAM require attention, or tenant/audience/permission errors interrupt reviews and Project Intel. Reuse existing identity implementations without PAT or secret fallbacks.
+description: Diagnose Azure DevOps authentication readiness across Azure CLI, MCP tools, and desktop clients using read-only evidence. Use when CLI login works but PR/build-log access fails, developer credentials or Windows WAM require attention, or tenant/audience/permission errors interrupt reviews and Project Intel. Reuse existing identity implementations without PAT or secret fallbacks.
 ---
 
 # ADO authentication readiness
@@ -15,9 +15,9 @@ diagnostics, or shell history. If the failing client's tools or safe credential 
 are unavailable, report that boundary as blocked, with the missing capability, rather
 than guessing a token command or claiming authentication succeeded.
 
-Only when the failing client is Argus/Athena, locate its actual shared `ado-client`
-package and inspect its current source/config contract if available. Those clients,
-their source code, and Agency are not required for standard Copilot MCP diagnosis.
+When the failing client uses a shared authentication package, inspect its current
+source/configuration contract if available. Desktop client source code and optional
+plugin-management tools are not required for standard Copilot MCP diagnosis.
 Do not hardcode another user's installation path or assume a README describes the
 latest credential chain.
 
@@ -39,7 +39,7 @@ Avoid repeated broad retries. Retry once only when evidence suggests a transient
 
 ## Reuse the existing implementation
 
-For the observed shared client, inspect the developer-credential chain and WAM broker fallback, configured registration identifiers, silent acquisition behavior, interaction-required handling, and native dependency packaging. Do not create a second cache or replace durable identity with an expiring PAT.
+For the selected client, inspect its documented credential chain and any broker fallback, configured registration identifiers, silent acquisition behavior, interaction-required handling, and native dependency packaging. Do not create a second cache or replace durable identity with an expiring PAT.
 
 If code changes are requested, use the existing package and its tests for developer credential reuse, broker-required handling, failure propagation, and restart behavior. Verify the actual extension uses the package. Do not modify authentication code during a diagnosis-only request.
 

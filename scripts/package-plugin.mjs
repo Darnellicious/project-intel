@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const runtime = "extensions/project-intel";
 const resources = [
-  ".claude-plugin/plugin.json", ".mcp.json", "README.md", "LICENSE",
+  ".mcp.json", "README.md", "LICENSE",
   "skills/project-intel-refresh-v2/SKILL.md",
   "skills/project-intel-refresh-v2/references/refresh-checkpoints.md",
   "skills/project-intel-refresh-v2/scripts/artifacts.py",
@@ -14,6 +14,7 @@ const resources = [
 ];
 const entries = [
   ...resources.map((file) => [file, file]),
+  ["plugin/.claude-plugin/plugin.json", ".claude-plugin/plugin.json"],
   ["extension.mjs", `${runtime}/extension.mjs`],
   ["REFRESH.md", `${runtime}/REFRESH.md`],
   ["dist/index.html", `${runtime}/dist/index.html`],
@@ -104,15 +105,15 @@ export function validatePlugin(root) {
   if (mcpServers?.workiq?.type !== "http" || mcpServers.workiq.url !== "https://workiq.svc.cloud.microsoft/mcp"
     || mcpServers?.ado?.type !== "http" || mcpServers.ado.url !== "https://mcp.dev.azure.com/"
     || mcpServers.ado.headers?.["X-MCP-Toolsets"] !== "wit,repos"
-    || mcpServers.ado.headers?.["X-MCP-Readonly"] !== "true"
+    || mcpServers.ado.headers?.["X-MCP-Readonly"] !== "false"
     || !onlyKeys(config, ["mcpServers"]) || !onlyKeys(mcpServers, ["workiq", "ado"])
     || !onlyKeys(mcpServers.workiq, ["type", "url", "oauthClientId", "oauthPublicClient", "auth"])
-    || mcpServers.workiq.oauthClientId !== "ba081686-5d24-4bc6-a0d6-d034ecffed87"
+    || mcpServers.workiq.oauthClientId !== ""
     || mcpServers.workiq.oauthPublicClient !== true
     || !onlyKeys(mcpServers.workiq.auth, ["redirectPort"]) || mcpServers.workiq.auth.redirectPort !== 12798
     || !onlyKeys(mcpServers.ado, ["type", "url", "headers"])
     || !onlyKeys(mcpServers.ado.headers, ["X-MCP-Toolsets", "X-MCP-Readonly"])) {
-    throw new Error("Invalid hosted WorkIQ or read-only ADO MCP configuration.");
+    throw new Error("Invalid hosted WorkIQ or ADO MCP configuration.");
   }
   const extension = readFileSync(path.join(root, runtime, "extension.mjs"), "utf8");
   if (!/from\s+["']@microsoft\/copilot-sdk\/extension["']/.test(extension)) {
@@ -138,9 +139,9 @@ export function packagePlugin(root) {
   for (const [source] of entries) requireFile(root, source);
   const assets = assetsIn(root, "dist");
   const copies = [...entries, ...assets.map((file) => [`dist/${file}`, `${runtime}/dist/${file}`])];
-  if (lstatSync(path.join(root, "agency.json"), { throwIfNoEntry: false })) {
-    requireFile(root, "agency.json");
-    copies.push(["agency.json", "agency.json"]);
+  if (lstatSync(path.join(root, "plugin/agency.json"), { throwIfNoEntry: false })) {
+    requireFile(root, "plugin/agency.json");
+    copies.push(["plugin/agency.json", "agency.json"]);
   }
   const outputRoot = path.join(root, ".output");
   mkdirSync(outputRoot, { recursive: true });
