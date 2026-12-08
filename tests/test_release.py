@@ -160,10 +160,25 @@ class ReleaseTests(unittest.TestCase):
             "skills/refresh/references/notes/private.md", "skills/refresh/references/credentials.json",
             release.RUNTIME + "dist/assets/source.js.map",
             release.RUNTIME + "dist/assets/snapshots/private.js",
+            release.RUNTIME + "dist/.vite/other.json",
+            release.RUNTIME + "dist/.vite/nested/manifest.json",
+            release.RUNTIME + "dist/.VITE/manifest.json",
+            "skills/refresh/.vite/manifest.json",
             "../escape", "/absolute", "C:/escape", "a\\escape", "skills//double.md",
         ]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 release.inspect_archive(self.archive({**self.files, name: b"private"}), TAG)
+        for name in [
+            release.RUNTIME + "dist/.vite/other.json",
+            release.RUNTIME + "dist/.vite/nested/manifest.json",
+            release.RUNTIME + "dist/.VITE/manifest.json",
+            "skills/refresh/.vite/manifest.json",
+        ]:
+            with self.subTest(name=name):
+                self.write(self.stage / name, b"private")
+                with self.assertRaises(ValueError):
+                    self.bundle()
+                (self.stage / name).unlink()
         with self.assertRaises(ValueError):
             release.inspect_archive(self.archive(special=tarfile.TarInfo("other-root")), TAG)
 

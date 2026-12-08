@@ -241,6 +241,23 @@ test("verifies the generated distributable", () => {
   assert.doesNotThrow(() => verifyPackage(packagePlugin(root)));
 });
 
+test("archives and verifies a generated package with the Vite manifest", () => {
+  for (const file of ["package.json", "package-lock.json"]) {
+    write(file, readFileSync(path.join(sourceRoot, file), "utf8"));
+  }
+  const output = packagePlugin(root);
+  const version = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
+  const python = process.platform === "win32" ? "python" : "python3";
+  const script = path.join(sourceRoot, "scripts/release-plugin.py");
+  const directory = path.join(root, "releases");
+  for (const command of ["archive", "verify"]) {
+    const result = spawnSync(python, [script, command, "--root", root, "--directory", directory, "--tag", `v${version}`],
+      { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+    assert.equal(result.status, 0, result.stdout + result.stderr || String(result.error));
+  }
+  assert.ok(existsSync(path.join(output, runtime, "dist/.vite/manifest.json")));
+});
+
 for (const missing of [
   ".mcp.json",
   "skills/ado-auth-readiness/SKILL.md",
