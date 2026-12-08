@@ -1,0 +1,295 @@
+import copy
+import importlib.util
+import io
+import json
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SPEC = importlib.util.spec_from_file_location(
+    "release", Path(__file__).resolve().parents[1] / "scripts" / "release-plugin.py",
+)
+release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+TAG = "v1.2.3-rc.1"
+SHA = "a" * 40
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.release = None
+        self.assets = {}
+        self.writes = []
+        self.fail_upload = False
+        self.corrupt_download = False
+        self.fail_list = False
+
+    def pages(self, endpoint):
+        if self.fail_list:
+            raise RuntimeError("API denied")
+        if endpoint.startswith("/releases?"):
+            return [copy.deepcopy(self.release)] if self.release else []
+        return [{"id": name, "name": name} for name in self.assets]
+
+    def api(self, endpoint, method="GET", data=None):
+        if method == "POST":
+            self.writes.append(("create", data))
+            self.release = {"id": 1, **data}
+        elif method == "PATCH":
+            self.writes.append(("publish", data))
+            self.release.update(data)
+        return copy.deepcopy(self.release)
+
+    def upload(self, tag, file):
+        if self.fail_upload:
+            raise RuntimeError("Upload interrupted")
+        if file.name in self.assets:
+            raise AssertionError("Attempted to overwrite an asset")
+        self.writes.append(("upload", file.name))
+        self.assets[file.name] = file.read_bytes()
+
+    def download(self, asset):
+        return b"corrupt" if self.corrupt_download else self.assets[asset["name"]]
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.directory = self.root / ".output" / "releases"
+        self.stage = self.root / ".output" / "project-intel"
+        self.files = {name: b"content" for name in release.REQUIRED}
+        self.files.update({
+            ".claude-plugin/plugin.json": json.dumps({"name": "project-intel", "version": TAG[1:]}).encode(),
+            "agency.json": json.dumps({"pluginId": release.PLUGIN_ID}).encode(),
+            ".mcp.json": b'{"mcpServers": {}}',
+            release.RUNTIME + "dist/assets/app.js": b"built canvas",
+        })
+        for name, content in self.files.items():
+            self.write(self.stage / name, content)
+            if name in release.ROOT_FILES:
+                self.write(self.root / name, content)
+        self.write(self.root / "package.json", json.dumps({
+            "name": "project-intel", "version": TAG[1:], "private": True,
+        }).encode())
+        self.write(self.root / "package-lock.json", json.dumps({
+            "version": TAG[1:], "packages": {"": {"version": TAG[1:]}},
+        }).encode())
+        self.github = FakeGitHub()
+
+    @staticmethod
+    def write(path, content):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def archive(self, files=None, special=None):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            for name, content in (files if files is not None else self.files).items():
+                entry = tarfile.TarInfo("project-intel/" + name)
+                entry.size = len(content)
+                tar.addfile(entry, io.BytesIO(content))
+            if special is not None:
+                tar.addfile(special)
+        return buffer.getvalue()
+
+    def bundle(self):
+        release.create_bundle(self.root, self.directory, TAG)
+        return release.verify_bundle(self.directory, TAG)
+
+    def publish(self):
+        release.publish_release(self.directory, TAG, SHA, self.github)
+
+    def draft(self):
+        self.github.release = {
+            "id": 1, "tag_name": TAG, "target_commitish": SHA, "draft": True, "prerelease": True,
+        }
+
+    def test_strict_stable_and_rc_versions(self):
+        for tag in ["v0.1.0", "v12.34.56", "v1.2.3-rc.0", TAG]:
+            with self.subTest(tag=tag):
+                self.assertEqual(release.version_for(tag), tag[1:])
+        for tag in ["1.2.3", "v01.2.3", "v1.02.3", "v1.2.03", "v1.2.3-rc.01",
+                    "v1.2.3-beta.1", "v1.2.3+build", "v1.2.3\n", "v1.2.3;exit"]:
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release.version_for(tag)
+
+    def test_all_version_fields_and_identity_must_agree(self):
+        release.source_metadata(self.root, TAG)
+        for name, value in [
+            ("package.json", {"name": "project-intel", "version": "1.2.3", "private": True}),
+            ("package.json", {"name": "project-intel", "version": TAG[1:], "private": False}),
+            ("package-lock.json", {"version": "1.2.3", "packages": {"": {"version": TAG[1:]}}}),
+            ("package-lock.json", {"version": TAG[1:], "packages": {"": {"version": "1.2.3"}}}),
+            (".claude-plugin/plugin.json", {"name": "other", "version": TAG[1:]}),
+            (".claude-plugin/plugin.json", {"name": "project-intel", "version": "1.2.3"}),
+            ("agency.json", {"pluginId": "different-plugin"}),
+        ]:
+            path = self.root / name
+            original = path.read_bytes()
+            with self.subTest(name=name, value=value):
+                path.write_text(json.dumps(value))
+                with self.assertRaises(ValueError):
+                    release.source_metadata(self.root, TAG)
+                path.write_bytes(original)
+
+    def test_archive_roundtrip_checksum_and_reproducibility(self):
+        expected = self.bundle()
+        archive_name, checksum_name = release.asset_names(TAG)
+        self.assertEqual(release.inspect_archive(expected[archive_name], TAG), self.files)
+        (self.stage / "README.md").touch()
+        self.assertEqual(self.bundle(), expected)
+        (self.directory / checksum_name).write_bytes(b"wrong checksum")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            release.verify_bundle(self.directory, TAG)
+
+    def test_missing_files_or_canvas_assets_fail(self):
+        for name in [*release.REQUIRED, release.RUNTIME + "dist/assets/app.js"]:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Incomplete"):
+                release.inspect_archive(self.archive({k: v for k, v in self.files.items() if k != name}), TAG)
+
+    def test_extra_private_development_and_unsafe_files_fail(self):
+        for name in [
+            "package.json", "server/private.ts", "node_modules/private.js",
+            ".env", "skills/refresh/.env.local", "skills/refresh/tests/test.py",
+            "skills/refresh/scripts/__pycache__/cached.pyc",
+            "skills/refresh/references/notes/private.md", "skills/refresh/references/credentials.json",
+            release.RUNTIME + "dist/assets/source.js.map",
+            release.RUNTIME + "dist/assets/snapshots/private.js",
+            "../escape", "/absolute", "C:/escape", "a\\escape", "skills//double.md",
+        ]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.inspect_archive(self.archive({**self.files, name: b"private"}), TAG)
+        with self.assertRaises(ValueError):
+            release.inspect_archive(self.archive(special=tarfile.TarInfo("other-root")), TAG)
+
+    def test_archive_links_and_duplicate_members_fail(self):
+        for kind in [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE]:
+            entry = tarfile.TarInfo("project-intel/skills/refresh/references/link.md")
+            entry.type = kind
+            entry.linkname = "../../outside"
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "forbidden"):
+                release.inspect_archive(self.archive(special=entry), TAG)
+        for name in ["project-intel/README.md", "project-intel/README.md/"]:
+            entry = tarfile.TarInfo(name)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Duplicate"):
+                release.inspect_archive(self.archive(special=entry), TAG)
+
+    def test_create_rejects_unexpected_staged_files_and_stale_metadata(self):
+        extra = self.stage / "skills" / "refresh" / ".env"
+        self.write(extra, b"secret")
+        with self.assertRaises(ValueError):
+            self.bundle()
+        extra.unlink()
+        (self.stage / "README.md").write_bytes(b"stale readme")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.bundle()
+
+    def test_new_release_publishes_only_after_uploads_are_verified(self):
+        expected = self.bundle()
+        self.publish()
+        self.assertEqual(self.github.assets, expected)
+        self.assertTrue(self.github.writes[0][1]["draft"])
+        self.assertTrue(self.github.writes[0][1]["generate_release_notes"])
+        self.assertEqual(self.github.writes[-1][0], "publish")
+        self.assertFalse(self.github.release["draft"])
+
+    def test_stable_release_is_not_prerelease(self):
+        stable = "v1.2.3"
+        for file in [self.root / ".claude-plugin/plugin.json", self.stage / ".claude-plugin/plugin.json",
+                     self.root / "package.json", self.root / "package-lock.json"]:
+            file.write_bytes(file.read_bytes().replace(TAG[1:].encode(), stable[1:].encode()))
+        release.create_bundle(self.root, self.directory, stable)
+        release.publish_release(self.directory, stable, SHA, self.github)
+        self.assertFalse(self.github.release["prerelease"])
+
+    def test_matching_draft_resumes_missing_uploads_without_clobbering(self):
+        expected = self.bundle()
+        self.draft()
+        first = next(iter(expected))
+        self.github.assets[first] = expected[first]
+        self.publish()
+        self.assertEqual(self.github.assets, expected)
+        self.assertEqual(len([w for w in self.github.writes if w[0] == "upload"]), 1)
+
+    def test_published_rerun_is_verified_and_never_mutated(self):
+        self.github.assets = self.bundle()
+        self.draft()
+        self.github.release["draft"] = False
+        self.publish()
+        self.assertEqual(self.github.writes, [])
+        self.github.assets.pop(next(iter(self.github.assets)))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.publish()
+        self.assertEqual(self.github.writes, [])
+
+    def test_mismatched_target_status_and_assets_never_publish(self):
+        expected = self.bundle()
+        for change in [{"target_commitish": "main"}, {"prerelease": False}]:
+            self.draft()
+            self.github.release.update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "does not match"):
+                self.publish()
+        for assets in [{"unexpected": b"x"}, {next(iter(expected)): b"corrupt"}]:
+            self.draft()
+            self.github.assets = assets
+            with self.subTest(assets=list(assets)), self.assertRaises(ValueError):
+                self.publish()
+        self.assertEqual(self.github.writes, [])
+
+    def test_api_upload_and_download_failures_leave_no_public_release(self):
+        self.bundle()
+        self.github.fail_list = True
+        with self.assertRaisesRegex(RuntimeError, "API denied"):
+            self.publish()
+        self.assertIsNone(self.github.release)
+        self.github.fail_list = False
+        self.github.fail_upload = True
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.publish()
+        self.assertTrue(self.github.release["draft"])
+        self.github.fail_upload = False
+        self.github.corrupt_download = True
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.publish()
+        self.assertTrue(self.github.release["draft"])
+        self.assertFalse(any(w[0] == "publish" for w in self.github.writes))
+
+    def test_lightweight_and_annotated_tags_require_default_branch_ancestry(self):
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+
+        def git(*args):
+            return release.run(["git", *args], cwd=self.root).strip()
+
+        git("init", "--initial-branch=main")
+        git("config", "user.email", "test@example.invalid")
+        git("config", "user.name", "Release test")
+        git("add", "package.json", "package-lock.json", ".claude-plugin/plugin.json",
+            "agency.json", ".mcp.json", "README.md", "LICENSE")
+        git("commit", "-m", "Approved metadata")
+        sha = git("rev-parse", "HEAD")
+        git("remote", "add", "origin", str(origin))
+        git("push", "origin", "main")
+        for annotated in [False, True]:
+            git("tag", "-f", *(["-a", "-m", "Release candidate"] if annotated else []), TAG)
+            git("push", "--force", "origin", "refs/tags/" + TAG)
+            release.validate_commit(self.root, TAG, sha, "main")
+        with self.assertRaisesRegex(ValueError, "no longer matches"):
+            release.validate_commit(self.root, TAG, SHA, "main")
+        git("checkout", "-b", "unapproved")
+        self.write(self.root / "unapproved.txt", b"unapproved")
+        git("add", "unapproved.txt")
+        git("commit", "-m", "Not on default branch")
+        git("tag", "-f", TAG)
+        git("push", "--force", "origin", "refs/tags/" + TAG)
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.validate_commit(self.root, TAG, git("rev-parse", "HEAD"), "main")
+
+
+if __name__ == "__main__":
+    unittest.main()
