@@ -7,9 +7,19 @@ description: Diagnose Azure DevOps authentication readiness across Azure CLI, MC
 
 ## Composition
 
-Use `az` only when the chosen CLI path needs an ADO-scoped token, and `ado` for supported ADO REST helpers. Discover available tools before use. Keep token acquisition/output inside the appropriate helper; never print tokens in chat, logs, diagnostics, or shell history.
+Use the failing client's available, authorized read-only account/status and ADO tools.
+Discover actual tool schemas before use. The external `az` and `ado` skills are optional
+helpers, not installation prerequisites. Only select a CLI token path if a supported
+helper can keep token acquisition/output internal; never print tokens in chat, logs,
+diagnostics, or shell history. If the failing client's tools or safe credential helper
+are unavailable, report that boundary as blocked, with the missing capability, rather
+than guessing a token command or claiming authentication succeeded.
 
-For Argus/Athena, locate the actual installed/development shared `ado-client` package and inspect its current source/config contract. Do not hardcode another user's installation path or assume a README describes the latest credential chain.
+Only when the failing client is Argus/Athena, locate its actual shared `ado-client`
+package and inspect its current source/config contract if available. Those clients,
+their source code, and Agency are not required for standard Copilot MCP diagnosis.
+Do not hardcode another user's installation path or assume a README describes the
+latest credential chain.
 
 ## Identify the failing boundary
 

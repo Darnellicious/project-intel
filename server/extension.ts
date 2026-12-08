@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { joinSession, createCanvas, CanvasError } from "@github/copilot-sdk/extension";
+import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { startServer, stopInstance, type Instance, type ServerContext } from "./server.ts";
 import { requestRefresh } from "./api.ts";
 import { buildBacklog, buildOverview, buildProjectDetail } from "./score.ts";

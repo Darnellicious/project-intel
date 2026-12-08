@@ -45,7 +45,7 @@ export function followUpPrompt(item: ScoredItem): string {
     `- Sources:`,
     srcList(item.sources),
     ``,
-    `Use the workiq skill to check the latest on this thread, then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review — do not send anything.`,
+    `Use available authorized WorkIQ read tools to check the latest on this thread; the workiq skill is optional. If source tools are unavailable, report that explicitly rather than claiming current evidence. Then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review — do not send anything.`,
   ]
     .filter((l) => l !== "")
     .join("\n");

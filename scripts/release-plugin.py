@@ -18,6 +18,7 @@ ROOT_FILES = {
     ".claude-plugin/plugin.json", "agency.json", ".mcp.json", "README.md", "LICENSE",
 }
 RUNTIME = "extensions/project-intel/"
+VITE_MANIFEST = RUNTIME + "dist/.vite/manifest.json"
 REQUIRED = ROOT_FILES | {
     RUNTIME + "extension.mjs", RUNTIME + "dist/index.html", RUNTIME + "REFRESH.md",
     "skills/ado-auth-readiness/SKILL.md",
@@ -93,12 +94,15 @@ def validate_commit(root, tag, sha, branch):
 
 def safe_path(name):
     parts = PurePosixPath(name).parts
+    manifest = name == "project-intel/" + VITE_MANIFEST
     if (
         not parts or parts[0] != "project-intel" or "\\" in name
         or ":" in name or name.startswith("/") or "//" in name
         or any(p in {".", ".."} for p in name.split("/"))
-        or any(p.lower() in FORBIDDEN or p.startswith(".env") for p in parts)
-        or any(p.startswith(".") for p in parts[1:] if p not in {".claude-plugin", ".mcp.json"})
+        or any((p.lower() in FORBIDDEN and not (manifest and p == ".vite"))
+               or p.startswith(".env") for p in parts)
+        or any(p.startswith(".") for p in parts[1:]
+               if p not in {".claude-plugin", ".mcp.json"} and not (manifest and p == ".vite"))
     ):
         raise ValueError("Unsafe or excluded archive path: " + name)
     return "/".join(parts[1:])
@@ -116,7 +120,7 @@ def allowed_file(name):
              or (parts[2] == "scripts" and name.endswith(".py")))
     ):
         return True
-    if name == RUNTIME + "dist/index.html":
+    if name in {RUNTIME + "dist/index.html", VITE_MANIFEST}:
         return True
     return name.startswith(RUNTIME + "dist/assets/") and PurePosixPath(name).suffix in {
         ".js", ".css", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",

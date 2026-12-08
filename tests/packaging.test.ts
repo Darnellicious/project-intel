@@ -1,23 +1,23 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { packagePlugin } from "../scripts/package-plugin.mjs";
+import { packagePlugin, validatePlugin } from "../scripts/package-plugin.mjs";
 import { verifyPackage } from "../scripts/verify-package.mjs";
 
+const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
+const runtime = "extensions/project-intel";
+const refresh = "skills/project-intel-refresh-v2";
+const resources = [
+  ".claude-plugin/plugin.json", ".mcp.json", "agency.json", "README.md", "LICENSE", "REFRESH.md",
+  `${refresh}/SKILL.md`, `${refresh}/references/refresh-checkpoints.md`,
+  `${refresh}/scripts/artifacts.py`, `${refresh}/scripts/validate_snapshot.py`,
+  "skills/ado-auth-readiness/SKILL.md", "skills/ado-auth-readiness/references/identity-boundaries.md",
+];
 let root: string;
-
-test("declares hosted WorkIQ and read-only Azure DevOps refresh connections", () => {
-  const config = JSON.parse(readFileSync(fileURLToPath(new URL("../.mcp.json", import.meta.url)), "utf8"));
-  assert.equal(config.mcpServers.workiq.type, "http");
-  assert.equal(new URL(config.mcpServers.workiq.url).protocol, "https:");
-  assert.equal(config.mcpServers.ado.type, "http");
-  assert.equal(new URL(config.mcpServers.ado.url).protocol, "https:");
-  assert.equal(config.mcpServers.ado.headers["X-MCP-Toolsets"], "wit,repos");
-  assert.equal(config.mcpServers.ado.headers["X-MCP-Readonly"], "true");
-});
 
 function write(relative: string, content = relative): void {
   const target = path.join(root, relative);
@@ -27,91 +27,235 @@ function write(relative: string, content = relative): void {
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "project-intel-package-test-"));
-  for (const file of [
-    ".claude-plugin/plugin.json",
-    "agency.json",
-    ".mcp.json",
-    "README.md",
-    "LICENSE",
-    "extension.mjs",
-    "dist/index.html",
-    "dist/assets/app.js",
-    "REFRESH.md",
-    "skills/refresh/SKILL.md",
-    "skills/refresh/references/checkpoints.md",
-    "skills/refresh/scripts/validate.py",
-    "skills/project-intel-refresh-v2/SKILL.md",
-    "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
-    "skills/ado-auth-readiness/SKILL.md",
-  ]) {
-    write(file);
-  }
+  for (const file of resources) write(file, readFileSync(path.join(sourceRoot, file), "utf8"));
+  write("extension.mjs", 'import { joinSession } from "@microsoft/copilot-sdk/extension";');
+  write("dist/index.html", '<script type="module" src="/assets/app-12345678.js"></script><link href="/assets/app-12345678.css">');
+  write("dist/assets/app-12345678.js");
+  write("dist/assets/app-12345678.css");
+  write("dist/.vite/manifest.json", JSON.stringify({
+    "index.html": { file: "assets/app-12345678.js", isEntry: true, css: ["assets/app-12345678.css"] },
+  }));
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-test("packages root build artifacts beside the playbook without development or user data", () => {
-  for (const file of [
-    "server/extension.ts",
-    "node_modules/private/index.js",
-    "snapshots/private.json",
-    ".env",
-    "skills/refresh/tests/test_validate.py",
-    "skills/refresh/scripts/__pycache__/validate.pyc",
-  ]) {
-    write(file);
-  }
-
+test("packages both complete skills and built runtime without arbitrary development or user files", () => {
+  const excluded = [
+    "server/extension.ts", "node_modules/private/index.js", "snapshots/private.json", ".env",
+    `${refresh}/tests/test_validate.py`, `${refresh}/scripts/__pycache__/validate.pyc`,
+    `${refresh}/scripts/.env`, `${refresh}/references/private.json`, "skills/private/SKILL.md",
+  ];
+  for (const file of excluded) write(file);
   const output = packagePlugin(root);
-  for (const file of [
-    ".claude-plugin/plugin.json",
-    "agency.json",
-    ".mcp.json",
-    "skills/refresh/SKILL.md",
-    "skills/refresh/references/checkpoints.md",
-    "skills/refresh/scripts/validate.py",
-  ]) {
-    assert.equal(readFileSync(path.join(output, file), "utf8"), file);
+  for (const file of resources) {
+    const destination = file === "REFRESH.md" ? `${runtime}/${file}` : file;
+    assert.equal(readFileSync(path.join(output, destination), "utf8"), readFileSync(path.join(root, file), "utf8"));
   }
-  for (const file of ["extension.mjs", "dist/index.html", "dist/assets/app.js", "REFRESH.md"]) {
-    assert.equal(readFileSync(path.join(output, "extensions/project-intel", file), "utf8"), file);
+  for (const file of ["extension.mjs", "dist/index.html", "dist/assets/app-12345678.js", "dist/assets/app-12345678.css"]) {
+    assert.equal(readFileSync(path.join(output, runtime, file), "utf8"), readFileSync(path.join(root, file), "utf8"));
   }
-  for (const file of [
-    "server", "node_modules", "snapshots", ".env",
-    "skills/refresh/tests", "skills/refresh/scripts/__pycache__",
-  ]) {
-    assert.equal(existsSync(path.join(output, file)), false, file);
+  for (const file of excluded) assert.equal(existsSync(path.join(output, file)), false, file);
+  assert.equal(validatePlugin(output).length, resources.length + 5);
+});
+
+test("Agency metadata is optional and its absence does not change standard resources", () => {
+  rmSync(path.join(root, "agency.json"));
+  const output = packagePlugin(root);
+  assert.equal(existsSync(path.join(output, "agency.json")), false);
+  assert.ok(validatePlugin(output).includes(`${runtime}/extension.mjs`));
+  assert.doesNotThrow(() => verifyPackage(output));
+});
+
+test("missing required resources preserve the previous package", () => {
+  const output = packagePlugin(root);
+  for (const file of resources.filter((file) => file !== "agency.json").concat("extension.mjs", "dist/index.html")) {
+    const original = readFileSync(path.join(root, file));
+    rmSync(path.join(root, file));
+    assert.throws(() => packagePlugin(root), /Missing plugin resource/, file);
+    writeFileSync(path.join(root, file), original);
+    assert.equal(readFileSync(path.join(output, runtime, "extension.mjs"), "utf8"),
+      readFileSync(path.join(root, "extension.mjs"), "utf8"));
   }
 });
 
-test("a missing build artifact preserves the previous package", () => {
+test("empty packaged files are rejected without replacing the previous package", () => {
   const output = packagePlugin(root);
-  rmSync(path.join(root, "dist/index.html"));
-
-  assert.throws(() => packagePlugin(root), /Missing build artifact: dist\/index.html/);
-  assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/index.html"), "utf8"), "dist/index.html");
+  const files = resources.concat("extension.mjs", "dist/index.html", "dist/.vite/manifest.json",
+    "dist/assets/app-12345678.js", "dist/assets/app-12345678.css");
+  for (const file of files) {
+    const destination = file === "REFRESH.md" ? `${runtime}/${file}`
+      : file === "extension.mjs" || file.startsWith("dist/") ? `${runtime}/${file}` : file;
+    const source = path.join(root, file);
+    const packaged = path.join(output, destination);
+    const original = readFileSync(source);
+    writeFileSync(source, "");
+    assert.throws(() => packagePlugin(root), /Empty plugin resource/, file);
+    assert.deepEqual(readFileSync(packaged), original, file);
+    writeFileSync(source, original);
+    writeFileSync(packaged, "");
+    assert.throws(() => validatePlugin(output), /Empty plugin resource/, file);
+    writeFileSync(packaged, original);
+  }
 });
 
-test("a missing MCP configuration preserves the previous package", () => {
+test("invalid staged metadata does not replace the previous package or leave a staging directory", () => {
   const output = packagePlugin(root);
-  rmSync(path.join(root, ".mcp.json"));
+  const manifest = readFileSync(path.join(output, ".claude-plugin/plugin.json"), "utf8");
+  write(".claude-plugin/plugin.json", '{"name":"different-plugin","version":"0.1.0"}');
+  assert.throws(() => packagePlugin(root), /Invalid Project Intel/);
+  assert.equal(readFileSync(path.join(output, ".claude-plugin/plugin.json"), "utf8"), manifest);
+  assert.deepEqual(readdirSync(path.join(root, ".output")), ["project-intel"]);
+});
 
-  assert.throws(() => packagePlugin(root), /Missing plugin configuration: \.mcp\.json/);
-  assert.equal(readFileSync(path.join(output, ".mcp.json"), "utf8"), ".mcp.json");
+test("unexpected client resources and missing HTML dependencies fail packaging", () => {
+  packagePlugin(root);
+  for (const file of [".env", "private.json", "assets/.env", "assets/private.js", "assets/app-12345678.js.map"]) {
+    write(`dist/${file}`, "not distributable");
+    assert.throws(() => packagePlugin(root), /Unexpected client build resource/, file);
+    rmSync(path.join(root, "dist", file));
+  }
+  write("dist/index.html", '<script src="/assets/missing-12345678.js"></script>');
+  assert.throws(() => packagePlugin(root), /Missing referenced client asset/);
+});
+
+test("missing manifest chunk dependencies fail packaging and extracted validation", () => {
+  write("dist/assets/app-12345678.js", 'import("./settings-12345678.js")');
+  write("dist/assets/settings-12345678.js", 'import "./shared-12345678.js"');
+  write("dist/assets/shared-12345678.js", "export const shared = true;");
+  const manifest: Record<string, { file: string; isEntry?: boolean; dynamicImports?: string[]; imports?: string[] }> = {
+    "index.html": { file: "assets/app-12345678.js", isEntry: true, dynamicImports: ["settings.tsx"] },
+    "settings.tsx": { file: "assets/settings-12345678.js", imports: ["shared.ts"] },
+    "shared.ts": { file: "assets/shared-12345678.js" },
+  };
+  write("dist/.vite/manifest.json", JSON.stringify(manifest));
+  const output = packagePlugin(root);
+  for (const file of ["settings-12345678.js", "shared-12345678.js"]) {
+    const source = path.join(root, "dist/assets", file);
+    const packaged = path.join(output, runtime, "dist/assets", file);
+    const original = readFileSync(source);
+    rmSync(source);
+    assert.throws(() => packagePlugin(root), /Missing referenced client asset/, file);
+    assert.deepEqual(readFileSync(packaged), original, file);
+    writeFileSync(source, original);
+    rmSync(packaged);
+    assert.throws(() => validatePlugin(output), /Missing referenced client asset/, file);
+    writeFileSync(packaged, original);
+  }
+  delete manifest["shared.ts"];
+  write("dist/.vite/manifest.json", JSON.stringify(manifest));
+  assert.throws(() => packagePlugin(root), /Missing client chunk in build manifest/);
+  writeFileSync(path.join(output, runtime, "dist/.vite/manifest.json"), JSON.stringify(manifest));
+  assert.throws(() => validatePlugin(output), /Missing client chunk in build manifest/);
+});
+
+test("missing manifest or unlisted JavaScript fails packaging and extracted validation", () => {
+  const output = packagePlugin(root);
+  const sourceManifest = path.join(root, "dist/.vite/manifest.json");
+  const packagedManifest = path.join(output, runtime, "dist/.vite/manifest.json");
+  const original = readFileSync(sourceManifest);
+  rmSync(sourceManifest);
+  assert.throws(() => packagePlugin(root), /Missing plugin resource/);
+  assert.deepEqual(readFileSync(packagedManifest), original);
+  writeFileSync(sourceManifest, original);
+  rmSync(packagedManifest);
+  assert.throws(() => validatePlugin(output), /Missing plugin resource/);
+  writeFileSync(packagedManifest, original);
+  write("dist/assets/unlisted-12345678.js", "export {};");
+  assert.throws(() => packagePlugin(root), /Missing client asset in build manifest/);
+  write(".output/project-intel/extensions/project-intel/dist/assets/unlisted-12345678.js", "export {};");
+  assert.throws(() => validatePlugin(output), /Missing client asset in build manifest/);
+});
+
+test("linked resource directories cannot import files from outside the package", () => {
+  packagePlugin(root);
+  rmSync(path.join(root, refresh, "scripts"), { recursive: true });
+  write("private/artifacts.py");
+  write("private/validate_snapshot.py");
+  symlinkSync(path.join(root, "private"), path.join(root, refresh, "scripts"), process.platform === "win32" ? "junction" : "dir");
+  assert.throws(() => packagePlugin(root), /Symbolic links are not allowed/);
+});
+
+test("validating an extracted package rejects injected files and modified MCP permissions", () => {
+  const output = packagePlugin(root);
+  write(".output/project-intel/credentials.json", "not distributable");
+  assert.throws(() => validatePlugin(output), /Unexpected packaged resource: credentials\.json/);
+  rmSync(path.join(output, "credentials.json"));
+  const config = JSON.parse(readFileSync(path.join(output, ".mcp.json"), "utf8"));
+  config.mcpServers.ado.headers["X-MCP-Readonly"] = "false";
+  writeFileSync(path.join(output, ".mcp.json"), JSON.stringify(config));
+  assert.throws(() => validatePlugin(output), /Invalid hosted WorkIQ or read-only ADO/);
+});
+
+test("packaging rejects credential-bearing MCP settings and unsupported SDK imports", () => {
+  const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
+  config.mcpServers.ado.headers.Authorization = "Bearer synthetic-test-value";
+  write(".mcp.json", JSON.stringify(config));
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or read-only ADO/);
+  delete config.mcpServers.ado.headers.Authorization;
+  write(".mcp.json", JSON.stringify(config));
+  write("extension.mjs", 'import { joinSession } from "@github/copilot-sdk/extension";');
+  assert.throws(() => packagePlugin(root), /host-provided @microsoft\/copilot-sdk/);
 });
 
 test("repackaging removes obsolete files and copies the new build", () => {
   const output = packagePlugin(root);
-  write(".output/project-intel/extensions/project-intel/dist/assets/obsolete.js");
-  write("dist/assets/app.js", "new build");
-
+  write(".output/project-intel/extensions/project-intel/dist/assets/obsolete-12345678.js");
+  write("dist/assets/app-12345678.js", "new build");
   assert.equal(packagePlugin(root), output);
-  assert.equal(readFileSync(path.join(output, "extensions/project-intel/dist/assets/app.js"), "utf8"), "new build");
-  assert.equal(existsSync(path.join(output, "extensions/project-intel/dist/assets/obsolete.js")), false);
+  assert.equal(readFileSync(path.join(output, runtime, "dist/assets/app-12345678.js"), "utf8"), "new build");
+  assert.equal(existsSync(path.join(output, runtime, "dist/assets/obsolete-12345678.js")), false);
+});
+
+test("installed Python helpers retain resources, validate synthetic candidates, and fail without changing published data", () => {
+  const output = packagePlugin(root);
+  const scripts = path.join(output, refresh, "scripts");
+  const python = process.platform === "win32" ? "python" : "python3";
+  const snapshot = {
+    projectId: "p", generatedAt: "2026-12-07T12:00:00Z", windowDays: 14, summary: "Synthetic evidence",
+    health: "yellow", healthReason: "Synthetic coverage only", changes: [], items: [], backlog: [],
+    stakeholders: [], workItems: [], sources: [{ id: "s", type: "other", title: "Synthetic", url: "https://example.org/source" }],
+    artifacts: [{ title: "Plan", url: "https://example.org/plan", sourceIds: ["s"] }],
+  };
+  write("published.json", JSON.stringify(snapshot));
+  write("candidate.json", JSON.stringify({ ...snapshot, artifacts: [] }));
+  const previous = path.join(root, "published.json");
+  const candidate = path.join(root, "candidate.json");
+  const run = (script: string, ...args: string[]) =>
+    spawnSync(python, [path.join(scripts, script), ...args], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+  const first = run("artifacts.py", previous);
+  assert.equal(first.status, 0, first.stderr);
+  const published = readFileSync(previous, "utf8");
+  const merge = run("artifacts.py", candidate, "--previous", previous);
+  assert.equal(merge.status, 0, merge.stderr || String(merge.error));
+  assert.equal(JSON.parse(readFileSync(candidate, "utf8")).artifacts.length, 1);
+  const valid = run("validate_snapshot.py", candidate, "--project", "p", "--previous", previous);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  write("candidate.json", JSON.stringify({ projectId: "p" }));
+  assert.equal(run("validate_snapshot.py", candidate, "--project", "p").status, 1);
+  assert.equal(run("validate_snapshot.py", path.join(root, "missing.json"), "--project", "p").status, 2);
+  assert.equal(run("artifacts.py", candidate, "--previous", path.join(root, "missing.json")).status, 1);
+  assert.equal(readFileSync(previous, "utf8"), published);
 });
 
 test("verifies the generated distributable", () => {
   assert.doesNotThrow(() => verifyPackage(packagePlugin(root)));
+});
+
+test("archives and verifies a generated package with the Vite manifest", () => {
+  for (const file of ["package.json", "package-lock.json"]) {
+    write(file, readFileSync(path.join(sourceRoot, file), "utf8"));
+  }
+  const output = packagePlugin(root);
+  const version = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
+  const python = process.platform === "win32" ? "python" : "python3";
+  const script = path.join(sourceRoot, "scripts/release-plugin.py");
+  const directory = path.join(root, "releases");
+  for (const command of ["archive", "verify"]) {
+    const result = spawnSync(python, [script, command, "--root", root, "--directory", directory, "--tag", `v${version}`],
+      { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+    assert.equal(result.status, 0, result.stdout + result.stderr || String(result.error));
+  }
+  assert.ok(existsSync(path.join(output, runtime, "dist/.vite/manifest.json")));
 });
 
 for (const missing of [
@@ -138,14 +282,15 @@ test("rejects a directory in place of a required file", () => {
 });
 
 test("rejects an empty runtime bundle", () => {
-  write("extension.mjs", "");
+  const output = packagePlugin(root);
+  write(".output/project-intel/extensions/project-intel/extension.mjs", "");
 
-  assert.throws(() => verifyPackage(packagePlugin(root)), /Missing or empty packaged file/);
+  assert.throws(() => verifyPackage(output), /Missing or empty packaged file/);
 });
 
 test("rejects missing built JavaScript assets", () => {
   const output = packagePlugin(root);
-  rmSync(path.join(output, "extensions/project-intel/dist/assets/app.js"));
+  rmSync(path.join(output, "extensions/project-intel/dist/assets/app-12345678.js"));
 
   assert.throws(() => verifyPackage(output), /Missing nonempty packaged JavaScript asset/);
 });

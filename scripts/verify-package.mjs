@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export function verifyPackage(root) {
   const required = [
     ".claude-plugin/plugin.json",
-    "agency.json",
     ".mcp.json",
     "README.md",
     "LICENSE",
