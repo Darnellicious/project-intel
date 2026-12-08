@@ -175,10 +175,18 @@ class ReleaseTests(unittest.TestCase):
             "skills/refresh/.vite/manifest.json",
         ]:
             with self.subTest(name=name):
-                self.write(self.stage / name, b"private")
+                path = self.stage / name
+                if (
+                    name == release.RUNTIME + "dist/.VITE/manifest.json"
+                    and path.parent.exists()
+                    and path.parent.samefile((self.stage / release.VITE_MANIFEST).parent)
+                ):
+                    # Archive-path checks above still reject this spelling on every filesystem.
+                    continue
+                self.write(path, b"private")
                 with self.assertRaises(ValueError):
                     self.bundle()
-                (self.stage / name).unlink()
+                path.unlink()
         with self.assertRaises(ValueError):
             release.inspect_archive(self.archive(special=tarfile.TarInfo("other-root")), TAG)
 
