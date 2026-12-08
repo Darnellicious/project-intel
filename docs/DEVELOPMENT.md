@@ -161,6 +161,8 @@ RC versions are published as prereleases.
 An existing complete release is verified and skipped by normal version planning.
 Matching incomplete drafts or tags left before publication can be retried using their
 tagged commit. Conflicting metadata or published assets fail rather than being replaced.
+Explicit tag events require the remote tag to still exist and resolve to the checked-out
+event commit; only automatic/manual version planning can select an existing tagged commit.
 
 To request the current version after merging:
 

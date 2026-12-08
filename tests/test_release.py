@@ -137,7 +137,19 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(plan["tag"], "v" + version)
                     self.assertEqual(plan["sha"], SHA)
                     self.assertEqual(plan["needs_release"], event != "push" or version.split("-")[0].endswith(".0"))
-                    self.assertTrue(release.plan_release(self.root, event, self.github, "v" + version)["needs_release"])
+                    with patch.object(release, "remote_tag_commit", return_value=SHA):
+                        self.assertTrue(release.plan_release(self.root, event, self.github, "v" + version)["needs_release"])
+
+    def test_explicit_tag_planning_rejects_missing_or_moved_tag(self):
+        for tagged in [None, "b" * 40]:
+            with self.subTest(tagged=tagged), \
+                    patch.object(release, "run", return_value=SHA), \
+                    patch.object(release, "remote_tag_commit", return_value=tagged), \
+                    patch.object(self.github, "pages") as pages:
+                with self.assertRaisesRegex(ValueError, "event commit"):
+                    release.plan_release(self.root, "push", self.github, TAG)
+                pages.assert_not_called()
+        self.assertEqual(self.github.writes, [])
 
     def test_planning_checks_published_assets_and_resumes_existing_tag(self):
         self.github.assets = self.bundle()

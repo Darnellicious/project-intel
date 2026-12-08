@@ -123,6 +123,8 @@ def plan_release(root, event, github, tag=None):
     if not explicit_tag and event == "push" and version.split("-")[0].split(".")[2] != "0":
         return plan
     tagged = remote_tag_commit(root, tag)
+    if explicit_tag and tagged != sha:
+        raise ValueError("Explicit release tag must exist and match the event commit.")
     if tagged is not None:
         plan["sha"] = tagged
         releases = [r for r in github.pages("/releases?per_page=100") if r["tag_name"] == tag]
