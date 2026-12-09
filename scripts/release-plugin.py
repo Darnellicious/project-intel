@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path, PurePosixPath
 
 
@@ -361,9 +362,72 @@ def publish_release(directory, tag, sha, github):
     print("Published " + tag + " with verified archive and checksum.")
 
 
+def marketplace_files(root, github):
+    current = github.api("/releases/latest")
+    tag = current["tag_name"]
+    version_for(tag)
+    if current["draft"] or current["prerelease"] or "-rc." in tag:
+        raise ValueError("A published stable release is required for the marketplace.")
+    assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
+    names = [asset["name"] for asset in assets]
+    if len(names) != 2 or set(names) != set(asset_names(tag)):
+        raise ValueError("Stable release is incomplete or has unexpected assets.")
+    payload = {asset["name"]: github.download(asset) for asset in assets}
+    verify_payload(payload, tag)
+    files = inspect_archive(payload[asset_names(tag)[0]], tag)
+    catalog = (root / "plugin/.github/plugin/marketplace.json").read_bytes()
+    metadata = json.loads(catalog)
+    plugins = metadata.get("plugins")
+    if (
+        metadata.get("name") != "project-intel" or not metadata.get("owner", {}).get("name")
+        or not isinstance(plugins, list) or len(plugins) != 1
+        or plugins[0].get("name") != "project-intel" or plugins[0].get("source") != "."
+        or plugins[0].get("strict") is not True
+    ):
+        raise ValueError("Invalid self-contained marketplace catalog.")
+    files[".github/plugin/marketplace.json"] = catalog
+    # Keep release bytes unchanged on clone, including on Windows.
+    files[".gitattributes"] = b"* -text -filter -ident\n"
+    return tag, files
+
+
+def publish_marketplace(root, github):
+    tag, files = marketplace_files(root, github)
+    remote = run(["git", "remote", "get-url", "origin"], cwd=root).strip()
+    with tempfile.TemporaryDirectory(prefix="project-intel-marketplace-") as directory:
+        stage = Path(directory)
+        git = ["git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
+        run(["git", "init", "--quiet"], cwd=stage)
+        run(["git", "remote", "add", "origin", remote], cwd=stage)
+        existing = run([*git, "ls-remote", "--heads", "origin", "refs/heads/plugin"], cwd=stage).strip()
+        parent = None
+        if existing:
+            run([*git, "fetch", "--quiet", "--no-tags", "origin", "refs/heads/plugin"], cwd=stage)
+            parent = run(["git", "rev-parse", "FETCH_HEAD"], cwd=stage).strip()
+            run(["git", "read-tree", parent], cwd=stage)
+        for name, content in files.items():
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        run(["git", "add", "--all"], cwd=stage)
+        tree = run(["git", "write-tree"], cwd=stage).strip()
+        if parent and tree == run(["git", "rev-parse", parent + "^{tree}"], cwd=stage).strip():
+            print("Marketplace already matches " + tag + "; no changes made.")
+            return
+        commit = run([
+            "git", "-c", "user.name=github-actions[bot]",
+            "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+            "commit-tree", tree, *(["-p", parent] if parent else []),
+            "-m", "Publish Project Intel " + tag,
+        ], cwd=stage).strip()
+        # A normal push rejects concurrent changes instead of overwriting them.
+        run([*git, "push", "origin", commit + ":refs/heads/plugin"], cwd=stage)
+        print("Published marketplace " + tag + " to the plugin branch.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["plan", "validate", "archive", "verify", "publish"])
+    parser.add_argument("command", choices=["plan", "validate", "archive", "verify", "publish", "marketplace"])
     parser.add_argument("--tag")
     parser.add_argument("--sha")
     parser.add_argument("--branch")
@@ -374,6 +438,11 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--directory", type=Path, default=Path(".output/releases"))
     args = parser.parse_args()
+    if args.command == "marketplace":
+        if not args.repository:
+            parser.error("--repository is required for marketplace publication.")
+        publish_marketplace(args.root, GitHub(args.repository))
+        return
     if args.command == "plan":
         if not args.repository or not args.event or not args.output:
             parser.error("--repository, --event, and --output are required for planning.")

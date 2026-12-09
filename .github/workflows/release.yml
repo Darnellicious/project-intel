@@ -124,3 +124,11 @@ jobs:
           path: .output/releases
       - name: Revalidate commit, create tag, and publish without replacing binaries
         run: python scripts/release-plugin.py publish --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" --branch "$DEFAULT_BRANCH" --repository "$GH_REPO"
+
+  marketplace:
+    name: Publish stable marketplace
+    needs: [check, publish]
+    if: "!contains(needs.check.outputs.tag, '-rc.')"
+    permissions:
+      contents: write
+    uses: ./.github/workflows/plugin.yml

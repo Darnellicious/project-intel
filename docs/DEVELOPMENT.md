@@ -85,8 +85,10 @@ and synthetic evidence; automated checks must not depend on live mailbox/project
 
 ## Distribution layout
 
-Source manifests live under `plugin`, while skills, app source, shared code, and
-tooling remain at the repository root. Packaging maps only approved resources to:
+Source manifests and `plugin/.github/plugin/marketplace.json` live under `plugin`,
+while skills, app source, shared code, and tooling remain at the repository root.
+Compiled resources are not checked into the source branch. Packaging maps only approved
+resources to:
 
 ```text
 .output/project-intel/
@@ -108,6 +110,29 @@ tooling remain at the repository root. Packaging maps only approved resources to
 inventory, nonempty files, conventional manifest locations, expected MCP settings,
 host SDK import, and hashed asset/manifest relationships. Symlinks and unexpected
 client assets are rejected. A failed stage leaves the previous package in place.
+
+## Marketplace branch publication
+
+The **Publish marketplace plugin** workflow (`plugin.yml`) runs after a successful
+stable release, or manually on the default branch to retry publication. It downloads
+the latest stable release archive and checksum, checks the checksum and archive
+inventory/path/metadata contracts using the existing release verifier, and publishes
+the verified files to the dedicated `plugin` branch without rebuilding them.
+It adds the source catalog at `.github/plugin/marketplace.json` with `source: "."`
+and byte-preserving `.gitattributes`. RC releases do not update this branch.
+
+The distribution branch contains no application sources, tests, or dependencies.
+Updates are normal fast-forward commits, identical payloads are no-ops, obsolete files
+are removed, and concurrent branch changes cause push failure rather than a force push.
+Publishing does not modify `main`, installed copies, or release assets.
+
+```powershell
+gh workflow run plugin.yml --repo Darnellicious/project-intel --ref main
+```
+
+The workflow and a stable release must exist remotely before this command works.
+Users register `Darnellicious/project-intel#plugin` as the marketplace. The metadata-only
+`plugin` directory on the source branch is not itself installable.
 
 The distributed WorkIQ `oauthClientId` must remain blank, and the expected ADO header
 is currently `"false"`. A configured developer client ID or secret-bearing MCP setting
