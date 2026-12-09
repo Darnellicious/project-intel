@@ -30,7 +30,33 @@ Agent actions additionally require:
 The tools being visible is not proof that their account can read your sources.
 Never use PATs or client secrets as an undocumented fallback.
 
-## Install a prebuilt plugin
+## Install from the repository marketplace
+
+```powershell
+copilot plugin marketplace add "Darnellicious/project-intel#plugin"
+copilot plugin install project-intel@project-intel
+copilot plugin list --json
+copilot skill list --json
+copilot
+```
+
+The dedicated `plugin` branch carries the latest stable release payload, including
+prebuilt canvas assets. Its `.github\plugin\marketplace.json` catalogs `"."`.
+No npm install or build is needed. A stable release and successful **Publish marketplace
+plugin** workflow are required before that branch is available. The `plugin\` directory
+on `main` contains source metadata only; do not install it as a runtime.
+
+Update a marketplace installation with:
+
+```powershell
+copilot plugin marketplace update project-intel
+copilot plugin update project-intel@project-intel
+```
+
+Marketplace discovery and installation do not prove canvas support or provider access.
+Use a canvas-capable host and complete the authentication steps below.
+
+## Install a prebuilt plugin archive
 
 Download the archive and checksum from
 [GitHub Releases](https://github.com/Darnellicious/project-intel/releases).
@@ -86,7 +112,7 @@ copilot --plugin-dir 'C:\Plugins\project-intel'
 Do not use installation and `--plugin-dir` for the same copy at the same time.
 Local-directory installation was checked with the CLI version recorded in the
 [root README](../README.md); current hosts may warn about deprecation or support
-different discovery flows. This repository does not publish a marketplace entry.
+different discovery flows. Prefer the repository marketplace above for discovery.
 
 In a compatible canvas host, use its normal extension approval and canvas-opening
 workflow. Loading a skill or starting a terminal CLI does not establish that the
