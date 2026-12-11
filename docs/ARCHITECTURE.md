@@ -40,6 +40,7 @@ and rollback; canvas collection relies on the host agent following the skill.
 | [`server/extension.ts`](../server/extension.ts) | Host SDK session, canvas lifecycle/actions, conversation dispatch |
 | [`server/standalone.ts`](../server/standalone.ts) | Source-mode entry point and process shutdown |
 | [`server/standalone-agent.ts`](../server/standalone-agent.ts) | CLI process execution, staged validation, refresh rollback |
+| [`server/discovery.ts`](../server/discovery.ts) | Isolated read-only setup sessions, strict draft validation, confirmation and cancellation |
 | [`server/server.ts`](../server/server.ts) | Loopback listener and instance lifecycle |
 | [`server/api.ts`](../server/api.ts) | JSON routes, request checks, refresh reservations |
 | [`server/store.ts`](../server/store.ts) | Configuration, snapshots, notes, local state |
@@ -72,6 +73,21 @@ The command allows local read/write tools, selected WorkIQ reads, and the named 
 read tools. It has a 30-minute timeout and a bounded output buffer. This is not a sandbox:
 the CLI's existing saved permissions, workspace trust, and account configuration still
 matter. Stopping the standalone process aborts outstanding CLI actions.
+
+### Project setup discovery (both modes)
+
+Prompt-driven setup uses the same discovery service in canvas and standalone,
+separate from refresh/draft dispatch. Each request gets a server-generated CLI
+session UUID. The runner exposes only the selected WorkIQ/ADO retrieval tools,
+disables built-in MCP tools, blocks shell/file writes, and times out after ten
+minutes. It uses the CLI's authorized connections, not the canvas host's session.
+
+The service validates structured field values and provenance before exposing an
+editable draft. Jobs remain in process memory; configuration is appended through
+`writeConfig` only when the user confirms. Request IDs make start/confirmation
+idempotent, UUID-based project IDs avoid name collisions, and cancellation aborts
+execution and discards late results. The client merges the saved project into its
+current local form without replacing unrelated unsaved edits.
 
 ## Request and rendering lifecycle
 

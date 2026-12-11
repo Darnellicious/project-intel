@@ -37,6 +37,10 @@ HEAD bypasses the mutation-origin check but has no separately implemented API ro
 | POST | `/api/refresh` | `{ "dispatched": true, "projectIds": string[] }` |
 | POST | `/api/follow-up` | `{ "dispatched": true, "output"?: string }` |
 | POST | `/api/backlog-draft` | `{ "dispatched": true, "output"?: string }` |
+| POST | `/api/discovery` | `Discovery` (202) |
+| GET | `/api/discovery/{requestId}` | `Discovery` |
+| POST | `/api/discovery/{requestId}/cancel` | `Discovery` |
+| POST | `/api/discovery/{requestId}/confirm` | Saved `Discovery` including `project` |
 
 Encode a project ID as a single URL path component. Do not send an entire URL or a
 filesystem path as an ID.
@@ -91,6 +95,37 @@ a `projects` array and the store normalizes defaults and duplicate IDs; it is no
 complete untrusted-input schema validator. Use the [configuration model](DATA.md#project-configuration).
 
 Removing a project here does not delete files.
+
+### Prompt-driven project setup
+
+Start with `{ "requestId": "<new UUID v4>", "prompt": "<project description>" }`.
+Repeated starts with the same request ID and prompt return the same job; a
+different prompt with that ID returns 409. Each new job receives a separate,
+server-generated CLI `sessionId`. Poll the GET endpoint while `state` is
+`running`; terminal states are `ready`, `failed`, `cancelled`, and `saved`.
+`progress` explains the current state or failure. No host-conversation dispatch
+is used in either runtime.
+
+A ready job includes `draft`: `details`, per-field `evidence` arrays of
+`{ "title": string, "url"?: string }`, and `warnings`. The detail fields are
+`name`, `description`, `keywords`, `channels`, `people`, `adoHints`, and
+`lookbackDays`. All fields are required; unknowns are `null`. Text fields must be
+nonempty when supplied, lists contain nonempty strings, and lookback is an integer
+1-90. Populated agent-derived fields require provenance. URLs must be HTTP(S).
+
+Confirm by posting the reviewed `details` object, not the whole job. A nonempty
+name is required. The server appends to the latest config through `writeConfig`,
+never upserts by name, and reserves `project-{requestId}` as the stable ID.
+Confirmation is idempotent in the running process; starting a persisted saved
+request ID again is rejected even after restart. Disk-write failures leave the
+draft ready for a safe retry. Cancellation discards late results and forbids
+confirmation. Repeated start/confirm calls should reuse their original request ID
+when a network response is uncertain.
+
+Invalid input returns 400, an unknown/expired session 404, invalid lifecycle
+transitions 409, a full in-memory registry (100 jobs) 429, and an unavailable
+discovery runtime 503. Sessions/drafts live in process memory; configuration is
+written only on confirmation. The shared CLI runner has a ten-minute timeout.
 
 ## Notes
 
