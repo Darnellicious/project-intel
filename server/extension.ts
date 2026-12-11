@@ -9,16 +9,19 @@ import { playbookPath } from "./prompts.ts";
 import { setSession, log } from "./log.ts";
 import type { UserState } from "../shared/types.ts";
 import { reorderItem, parseReorderRequest } from "./reorder.ts";
+import { createDiscoveryRunner, createDiscoveryService } from "./discovery.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, "dist");
 
 ensureDataDir();
+const discovery = createDiscoveryService(createDiscoveryRunner(__dirname));
 
 const serverCtx = (): ServerContext => ({
   distDir: DIST_DIR,
   playbook: playbookPath(__dirname),
   dispatch: (message: string) => session.send(message),
+  discovery,
 });
 
 const instances = new Map<string, Instance>();
@@ -180,6 +183,7 @@ let shuttingDown = false;
 async function gracefulShutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  discovery.stop();
   await Promise.race([
     Promise.all([...instances.values()].map(stopInstance)),
     new Promise((resolve) => setTimeout(resolve, 1000)),

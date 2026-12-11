@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BacklogRow, Overview, ProjectDetail, ProjectNotes, ProjectsConfig, UserState } from "../../shared/types.ts";
+import type { Discovery, SetupDetails } from "../../shared/discovery.ts";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -98,6 +99,45 @@ export function useClearDraft() {
 export function useSaveConfig() {
   const inv = useInvalidateAll();
   return useMutation({ mutationFn: (cfg: ProjectsConfig) => req<ProjectsConfig>("PUT", "/api/projects", cfg), onSuccess: inv });
+}
+
+export function useDiscovery(id?: string) {
+  return useQuery({
+    queryKey: ["discovery", id],
+    queryFn: () => req<Discovery>("GET", `/api/discovery/${id}`),
+    enabled: !!id,
+    retry: false,
+    refetchInterval: (query) => query.state.data?.state === "running" ? 1000 : false,
+  });
+}
+
+export function useDiscoveryActions() {
+  const qc = useQueryClient();
+  const remember = async (job: Discovery) => {
+    const queryKey = ["discovery", job.id];
+    await qc.cancelQueries({ queryKey, exact: true });
+    qc.setQueryData(queryKey, job);
+  };
+  const start = useMutation({
+    mutationFn: (input: { requestId: string; prompt: string }) => req<Discovery>("POST", "/api/discovery", input),
+    onSuccess: remember,
+  });
+  const cancel = useMutation({
+    mutationFn: (id: string) => req<Discovery>("POST", `/api/discovery/${id}/cancel`),
+    onSuccess: remember,
+  });
+  const confirm = useMutation({
+    mutationFn: ({ id, details }: { id: string; details: SetupDetails }) => req<Discovery>("POST", `/api/discovery/${id}/confirm`, details),
+    onSuccess: async (job) => {
+      await remember(job);
+      void qc.invalidateQueries({ queryKey: ["config"] });
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+    },
+    onError: async (_error, { id }) => {
+      await qc.invalidateQueries({ queryKey: ["discovery", id], exact: true });
+    },
+  });
+  return { start, cancel, confirm };
 }
 
 export function useSaveProjectNotes(id: string) {

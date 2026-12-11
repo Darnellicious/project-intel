@@ -7,7 +7,7 @@ import type { ApiContext } from "./api.ts";
 
 const SUCCESS = "PROJECT_INTEL_REFRESH_OK";
 
-function copilotCommand(): { executable: string; args: string[] } {
+export function copilotCommand(): { executable: string; args: string[] } {
   if (process.platform !== "win32") return { executable: "copilot", args: [] };
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     if (existsSync(path.join(dir, "copilot.exe"))) return { executable: path.join(dir, "copilot.exe"), args: [] };

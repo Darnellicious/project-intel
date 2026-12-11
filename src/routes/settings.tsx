@@ -4,6 +4,8 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import type { Project, ProjectsConfig } from "../../shared/types.ts";
 import { useConfig, useSaveConfig } from "../lib/api";
 import { useToast } from "../components/Toast";
+import { ProjectDiscovery } from "../components/ProjectDiscovery";
+import { appendDiscoveredProject } from "../../shared/discovery";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
 
@@ -15,6 +17,7 @@ function Settings() {
   const save = useSaveConfig();
   const toast = useToast();
   const [cfg, setCfg] = useState<ProjectsConfig | null>(null);
+  const [discoverySaving, setDiscoverySaving] = useState(false);
 
   useEffect(() => {
     if (data && !cfg) setCfg({ me: data.me, projects: data.projects });
@@ -43,7 +46,7 @@ function Settings() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={save.isPending}
+            disabled={save.isPending || discoverySaving}
             onClick={() => {
               const projects = cfg.projects.filter((p) => p.name.trim()).map((p) => ({ ...p, id: p.id || slug(p.name) }));
               save.mutate({ ...cfg, projects }, { onSuccess: (c) => { setCfg(c); toast("Saved"); }, onError: (e) => toast(e.message, "err") });
@@ -53,6 +56,11 @@ function Settings() {
           </button>
         </div>
       </div>
+
+      <ProjectDiscovery configSaving={save.isPending} onSavingChange={setDiscoverySaving} onSaved={(project) => {
+        setCfg((current) => current ? appendDiscoveredProject(current, project) : current);
+        toast("Project saved");
+      }} />
 
       <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
         <Field label="Your name (used to detect items you own)">
