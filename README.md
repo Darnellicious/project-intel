@@ -20,7 +20,26 @@ Python 3 is required for refresh validation. For the interactive dashboard, the 
 must support experimental canvas extensions and the host-provided
 `@microsoft/copilot-sdk/extension` API, and be able to launch Node.js extensions.
 
-Download a **prebuilt plugin archive** from [GitHub Releases](https://github.com/Darnellicious/project-intel/releases)
+### Install from this repository's marketplace
+
+```powershell
+copilot plugin marketplace add "Darnellicious/project-intel#plugin"
+copilot plugin install project-intel@project-intel
+copilot plugin list --json
+copilot skill list --json
+copilot
+```
+
+The dedicated `plugin` branch contains the installable payload from the latest stable
+release, with `.github\plugin\marketplace.json` pointing to `"."`. Compiled code is
+published there, not committed alongside source on `main`. Installation does not run
+npm or require a local build. These commands work after a stable release and the
+marketplace publishing workflow have completed. A canvas-capable host is still required
+for the dashboard; installation does not establish source authentication.
+
+### Install a release archive
+
+Alternatively, download a **prebuilt plugin archive** from [GitHub Releases](https://github.com/Darnellicious/project-intel/releases)
 when available, verify its published checksum, and extract it to a permanent local
 directory. The release workflow publishes versioned archives and checksums; the local
 packaging command only generates `.output\project-intel`. Do not treat the repository's
@@ -43,10 +62,10 @@ copilot
 Local-directory installation was verified with GitHub Copilot CLI **1.0.117** on Windows,
 even though newer CLI help may omit that form. Direct installs currently emit a
 deprecation warning; GitHub documents marketplace installation as the longer-term
-discovery mechanism. This project does not yet publish a marketplace entry. Check
+discovery mechanism. Prefer the repository marketplace above. Check
 your host's supported flows against the [Copilot plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference).
-Do not install directly from this source repository expecting Git installation to build
-the ignored runtime files.
+Do not install the source checkout or its metadata-only `plugin\` directory as a
+runtime. Use the `#plugin` marketplace above or an extracted release archive.
 
 Alternatively, load an extracted directory for one CLI invocation without installing:
 
@@ -62,6 +81,15 @@ On macOS/Linux, use the same commands with your absolute extracted directory and
 separators; runtime behavior on those platforms is not yet verified.
 
 ### Update and remove
+
+For marketplace installations:
+
+```powershell
+copilot plugin marketplace update project-intel
+copilot plugin update project-intel@project-intel
+```
+
+For archive-based installations:
 
 Close sessions using the old package before replacing its files. Keep the extracted
 directory if you installed from it. After replacing it with a verified newer prebuilt
@@ -119,6 +147,7 @@ Plugin metadata is separated from app source and build tooling:
 ```text
 plugin/.claude-plugin/plugin.json  Shared plugin manifest for both engines
 plugin/agency.json             Optional Agency identity, engines, and owners
+plugin/.github/plugin/marketplace.json  Distribution-branch catalog (source: .)
 .mcp.json                      Hosted WorkIQ and ADO connections
 package.json                   Root build, test, and packaging commands
 skills/                        Companion skills and snapshot validator
@@ -134,9 +163,11 @@ REFRESH.md                     Refresh playbook
 
 The app source and tooling live directly at the repository root. `.mcp.json` stays at
 the root for standalone CLI sessions and is also copied into the package. `plugin/`
-contains source manifests, not a loadable runtime. There is no source `extensions/`
-wrapper. Packaging copies the manifests to the distribution root and generates
-`extensions/<name>/extension.mjs`, keeping `dist/` and `REFRESH.md` beside the entry point.
+contains source manifests and the marketplace catalog, not a loadable runtime.
+The canvas source is `server/extension.ts`. Packaging generates
+`extensions/project-intel/extension.mjs`, with `dist/` and `REFRESH.md` beside it.
+The separate `plugin` Git branch carries the released package and marketplace catalog
+at its root.
 
 ## Build and package
 
@@ -175,6 +206,12 @@ This rebuilds the canvas and creates `.output\project-intel`, replacing the prev
     REFRESH.md
 ```
 
+Do not commit generated runtime files to the source branch. After a stable release,
+the release workflow calls **Publish marketplace plugin**, which downloads the latest
+stable archive and checksum, validates them, and publishes those exact bytes plus the
+catalog to the `plugin` branch. It does not rebuild the release. A manual run of
+`plugin.yml` can retry marketplace publication independently of release creation.
+
 The package uses an explicit inventory for skills/resources and accepts only hashed
 client assets of supported types. Unexpected client files, symbolic links, missing
 resources, invalid metadata, unsupported SDK imports, or altered MCP connection settings
@@ -196,7 +233,9 @@ still review the bundled source and built assets for embedded secrets. Package v
 is used by release publishing and PR CI. Packaging does not install globally, publish, or modify an existing
 Copilot installation.
 
-Do not load the source checkout expecting a canvas: only the generated package has the runtime discovery layout. Do not assume a Git-based plugin install runs npm or produces the ignored artifacts. Distribute the generated plugin directory instead.
+For local development, load `.output\project-intel`, not the source checkout.
+Git-based marketplace installation uses the released runtime on the `plugin` branch
+and never builds artifacts.
 
 ## Editor, lint, and test configuration
 

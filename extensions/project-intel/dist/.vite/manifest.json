@@ -1,21 +1,21 @@
 {
-  "_BacklogCard-DVrq9dA3.js": {
-    "file": "assets/BacklogCard-DVrq9dA3.js",
+  "_BacklogCard-CXWyFGow.js": {
+    "file": "assets/BacklogCard-CXWyFGow.js",
     "name": "BacklogCard",
     "imports": [
       "index.html",
-      "_SortableList-CT8fJrux.js"
+      "_SortableList-0ZX93hVE.js"
     ]
   },
-  "_SortableList-CT8fJrux.js": {
-    "file": "assets/SortableList-CT8fJrux.js",
+  "_SortableList-0ZX93hVE.js": {
+    "file": "assets/SortableList-0ZX93hVE.js",
     "name": "SortableList",
     "imports": [
       "index.html"
     ]
   },
   "index.html": {
-    "file": "assets/index-CogQaQUx.js",
+    "file": "assets/index-LuzOX5d5.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
@@ -26,43 +26,43 @@
       "src/routes/project.$id.tsx?tsr-split=component"
     ],
     "css": [
-      "assets/index-9C3J1cBx.css"
+      "assets/index-r5LvRKzr.css"
     ]
   },
   "src/routes/backlog.tsx?tsr-split=component": {
-    "file": "assets/backlog-C-hgZWUi.js",
+    "file": "assets/backlog-BMawSUMj.js",
     "name": "backlog",
     "src": "src/routes/backlog.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_BacklogCard-DVrq9dA3.js",
-      "_SortableList-CT8fJrux.js"
+      "_BacklogCard-CXWyFGow.js",
+      "_SortableList-0ZX93hVE.js"
     ]
   },
   "src/routes/index.tsx?tsr-split=component": {
-    "file": "assets/index-B6raOKTj.js",
+    "file": "assets/index-DRMzpA42.js",
     "name": "index",
     "src": "src/routes/index.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_SortableList-CT8fJrux.js"
+      "_SortableList-0ZX93hVE.js"
     ]
   },
   "src/routes/project.$id.tsx?tsr-split=component": {
-    "file": "assets/project._id-D554m5_x.js",
+    "file": "assets/project._id-DWMW78BB.js",
     "name": "project._id",
     "src": "src/routes/project.$id.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_SortableList-CT8fJrux.js",
-      "_BacklogCard-DVrq9dA3.js"
+      "_SortableList-0ZX93hVE.js",
+      "_BacklogCard-CXWyFGow.js"
     ]
   },
   "src/routes/settings.tsx?tsr-split=component": {
-    "file": "assets/settings-0HrylG1r.js",
+    "file": "assets/settings-C8JPpR-E.js",
     "name": "settings",
     "src": "src/routes/settings.tsx?tsr-split=component",
     "isDynamicEntry": true,
