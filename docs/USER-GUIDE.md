@@ -34,7 +34,7 @@ Comma-separated fields commit their edited list when focus leaves the input.
 | Color | Visual project identification |
 | Active | Inclusion in the main dashboard, global backlog, and refresh target selection |
 
-A new project receives an ID derived from its name when saved. Existing IDs persist
+A manually entered project receives an ID derived from its name when saved. Existing IDs persist
 through normal renames. Keep them stable: snapshots, notes, and triage use IDs rather
 than display labels. Deactivating is preferable to removing a project when you want
 to pause tracking. Removing it from configuration does not purge its files.
@@ -42,6 +42,38 @@ to pause tracking. Removing it from configuration does not purge its files.
 Use only authorized project details. There are no built-in company-specific projects
 or personal defaults. A legacy `projects.json` can seed the first configuration;
 subsequent runs preserve the current `intel-config.json`.
+
+### Create from a prompt
+
+Use **Create from prompt** to describe a project instead of entering every field.
+Both canvas and standalone start a distinct, named Copilot CLI discovery session,
+not a message in the current conversation. The session ID and lifecycle progress
+appear on the setup page. Install and sign in to Copilot CLI and configure its
+authorized WorkIQ/ADO connections first; the canvas host's connections are not
+automatically shared with the CLI.
+
+Discovery exposes only selected read-only retrieval tools, with shell and file
+writes blocked. Review the editable draft, field-level source citations, missing
+values, and connector warnings. Source claims are not independently verified.
+Unknown values remain blank; on confirmation, blank lists become empty lists and
+a blank lookback uses the normal 14-day default. A project name is required.
+
+**Confirm and save project** appends just that project through the normal config
+store, assigns a stable UUID-based ID, and leaves unrelated unsaved manual edits
+intact. The page's general **Save** still saves those manual edits separately.
+Repeated confirmation of the same discovery does not create another project.
+
+Use **Cancel discovery** to stop collection or discard a ready draft.
+**Retry discovery** retains the original prompt but starts a fresh session.
+Invalid output or CLI/authentication failures save nothing and show an error.
+Missing connectors can yield a partial draft with explicit warnings instead.
+If starting a session loses its response, **Check / retry start** reuses the same
+request ID instead of launching another session. Discovery has a ten-minute
+timeout. A lost save response triggers a status check; if the outcome cannot be
+verified, manual **Save** stays disabled until you check or resolve the discovery.
+Keep the setup page open while reviewing: draft state is in memory, and
+server restarts lose unsaved discovery sessions. Check the project list before
+restarting a request whose save result is unknown.
 
 ## Refresh a project
 

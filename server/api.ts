@@ -7,10 +7,13 @@ import { DATA_DIR, clearRefresh, markRefresh, nextRefreshRun, readConfig, readPr
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
 import type { BacklogRow, ProjectsConfig, RefreshRun, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
+import { DiscoveryError } from "../shared/discovery.ts";
+import type { DiscoveryService } from "./discovery.ts";
 
 export interface ApiContext {
   dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[]; date?: string }) => Promise<string | void>;
   playbook: string;
+  discovery?: DiscoveryService;
 }
 
 const USER_STATES = new Set<UserState>(["pinned", "snoozed", "done", "dismissed"]);
@@ -128,6 +131,24 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
       return sendJson(res, 200, { settings, nextRun: nextRefreshRun(settings), runs: readRefreshRuns(settings.historyDir) }), true;
     }
 
+    const discoveryMatch = p.match(/^\/api\/discovery(?:\/([0-9a-f-]+)(?:\/(cancel|confirm))?)?$/i);
+    if (discoveryMatch) {
+      if (!ctx.discovery) return sendJson(res, 503, { error: "Project discovery is unavailable in this runtime." }), true;
+      const [, id, action] = discoveryMatch;
+      const body = async () => {
+        try { return await readBody<unknown>(req); }
+        catch { throw new DiscoveryError("Invalid discovery JSON."); }
+      };
+      if (req.method === "POST" && !id) {
+        const input = await body();
+        if (!input || typeof input !== "object" || !("requestId" in input) || !("prompt" in input)) throw new DiscoveryError("requestId and prompt are required.");
+        return sendJson(res, 202, ctx.discovery.start(input.requestId, input.prompt)), true;
+      }
+      if (req.method === "GET" && id && !action) return sendJson(res, 200, ctx.discovery.get(id)), true;
+      if (req.method === "POST" && id && action === "cancel") return sendJson(res, 200, ctx.discovery.cancel(id)), true;
+      if (req.method === "POST" && id && action === "confirm") return sendJson(res, 200, ctx.discovery.confirm(id, await body())), true;
+    }
+
     const notesMatch = p.match(/^\/api\/project\/([^/]+)\/notes$/);
     if (notesMatch && (req.method === "GET" || req.method === "PUT")) {
       let id: string;
@@ -190,7 +211,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
 
     sendJson(res, 404, { error: "unknown endpoint" });
   } catch (err) {
-    sendJson(res, err instanceof ReorderError || err instanceof RefreshSettingsError ? 400 : 500, { error: (err as Error).message });
+    sendJson(res, err instanceof DiscoveryError ? err.status : err instanceof ReorderError || err instanceof RefreshSettingsError ? 400 : 500, { error: (err as Error).message });
   }
   return true;
 }

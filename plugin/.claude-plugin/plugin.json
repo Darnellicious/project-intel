@@ -1,6 +1,6 @@
 {
   "name": "project-intel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Prioritize project activity, actions, risks, decisions, and backlog candidates from M365 and Azure DevOps, with companion skills and a Copilot canvas.",
   "author": {
     "name": "Project Intel contributors"

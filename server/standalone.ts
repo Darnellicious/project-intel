@@ -5,15 +5,18 @@ import { createStandaloneAgent } from "./standalone-agent.ts";
 import { ensureDataDir, DATA_DIR } from "./store.ts";
 import { playbookPath } from "./prompts.ts";
 import { startRefreshScheduler } from "./scheduler.ts";
+import { createDiscoveryRunner, createDiscoveryService } from "./discovery.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 ensureDataDir();
 const agent = createStandaloneAgent(root);
+const discovery = createDiscoveryService(createDiscoveryRunner(root));
 const instance: Instance = { instanceId: "standalone", server: null, url: null };
 const context = {
   distDir: path.join(root, "dist"),
   playbook: playbookPath(root),
   dispatch: agent.dispatch,
+  discovery,
 };
 await startServer(instance, context);
 const scheduler = startRefreshScheduler(context);
@@ -25,6 +28,7 @@ async function shutdown() {
   stopping = true;
   scheduler.stop();
   agent.stop();
+  discovery.stop();
   await stopInstance(instance);
 }
 process.on("SIGINT", () => void shutdown());
