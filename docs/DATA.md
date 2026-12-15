@@ -11,21 +11,30 @@ Use an absolute override and set it before starting the process.
 ```text
 <data directory>/
   intel-config.json
+  refresh-settings.json
   state.json
   projects.json                         optional legacy input
   snapshots/<projectId>/<YYYY-MM-DD>.json
   digests/<projectId>-digest-<YYYY-MM-DD>.md
   digests/project-intel-summary-<YYYY-MM-DD>.md
   notes/<sha256-project-id>.md
+  runs/<uuid>.json
 ```
+
+The default history directory is the data directory. **Settings > Refresh automation**
+can select another absolute history directory; `snapshots/`, `digests/`, and `runs/`
+then live there. Configuration, refresh settings, notes, and state remain under
+`PROJECT_INTEL_DATA`. Changing the history path does not move existing files.
 
 | Data | Owner | Rules |
 | --- | --- | --- |
 | `intel-config.json` | User/settings | Stable project identity and collection context |
+| `refresh-settings.json` | User/settings | Cron, timezone, enabled flag, extra instructions, playbook path, history directory |
 | `state.json` | Local UI/server | Triage, priority overrides, saved order, refresh markers |
 | Snapshots | Refresh workflow | Source-derived project evidence; preserve stable IDs |
 | Digests | Refresh workflow | Human-readable output; not directly served as a dashboard page |
 | Notes | User | Independent Markdown; never regenerated during collection |
+| Run records | Server | Trigger, selected projects, timestamps, status, paths, and failures; never edited by the collector |
 | Legacy files | User's existing tooling | Read for supported compatibility; do not edit during refresh |
 
 There is no automatic retention/pruning job. Removing a project from configuration
@@ -35,6 +44,9 @@ JSON reads can fall back to empty/default data when configuration, state, or sna
 files are malformed or unreadable. This is not a repair mechanism. If data disappears
 unexpectedly, inspect the files and backups before saving over an apparently empty
 configuration. Notes use separate error handling described below.
+Refresh settings and run records report malformed or unreadable files as errors
+rather than silently resetting settings or hiding history. The UI displays the
+latest 50 run records; older files are retained.
 
 ## Project configuration
 

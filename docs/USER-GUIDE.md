@@ -18,7 +18,7 @@ decisions, and treat missing access as missing evidence rather than completion.
 
 ## Configure tracked projects
 
-Open **Projects** in the top navigation. Changes are local until you click **Save**.
+Open **Settings** in the top navigation. Changes are local until you click **Save**.
 Comma-separated fields commit their edited list when focus leaves the input.
 
 | Field | Purpose |
@@ -76,6 +76,34 @@ server restarts lose unsaved discovery sessions. Check the project list before
 restarting a request whose save result is unknown.
 
 ## Refresh a project
+
+### Configure refresh automation
+
+In **Settings**, the **Refresh automation** settings let you save additional instructions,
+a five-field cron schedule, an IANA timezone, the absolute path to the refresh playbook
+(`REFRESH.md` by default), and an absolute history directory on the server host.
+Click **Save refresh settings** separately from saving tracked projects. The playbook must
+already exist and be readable. **Run now** uses the saved settings.
+
+Scheduling is disabled by default. When enabled, Project Intel dispatches refreshes for
+all active projects through Copilot while its standalone server or extension process is
+running. Keep that process running; this is not an OS service. Missed runs are not replayed,
+and overlapping refreshes are not started. Disable the old Copilot desktop automation
+when switching to this scheduler to avoid duplicate runs.
+
+The history directory contains `snapshots/`, `digests/`, and `runs/`. It defaults to the
+existing data directory, preserving current snapshot history. Changing it switches both
+reads and writes; it does not migrate existing data. Copy existing snapshots and digests
+to the new location first if you want to retain that history. Configuration, notes, and
+triage stay in the original data directory. Paths cannot change during an active refresh.
+The chosen instructions and paths are included dynamically in every new refresh prompt.
+
+The settings show the latest 50 local run records, including trigger, projects, timestamps,
+status, and failures. **Dispatched** only confirms host-conversation handoff; check that
+conversation for results. **Completed** means standalone snapshot validation succeeded.
+A **running** record can remain after interruption, so inspect the owning session before
+retrying. These records are not Copilot desktop automation history: the extension API
+does not document an integration for managing those automations or reading their history.
 
 Use a project's refresh button for one project or **Refresh all** for active projects.
 If source tools or OAuth setup are missing, resolve that dependency first.

@@ -1,10 +1,11 @@
-// Durable data for Project Intel. Everything lives under DATA_DIR so the user can
-// inspect it; the chat agent writes snapshots, the canvas writes config + triage state.
+// Durable data for Project Intel. Config and triage live under DATA_DIR;
+// refresh-owned data and run records use the configurable history directory.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import type { ItemOverride, Priority, Project, ProjectsConfig, Snapshot, StateFile, UserState } from "../shared/types.ts";
+import { CronExpressionParser } from "cron-parser";
+import type { ItemOverride, Priority, Project, ProjectsConfig, RefreshRun, RefreshSettings, Snapshot, StateFile, UserState } from "../shared/types.ts";
 
 export const DATA_DIR =
   path.resolve(process.env.PROJECT_INTEL_DATA ?? path.join(os.homedir(), "Documents", "CopilotAutomations", "project-intel"));
@@ -16,8 +17,7 @@ const PROJECTS_FILE = path.join(DATA_DIR, "intel-config.json");
 const LEGACY_PROJECTS_FILE = path.join(DATA_DIR, "projects.json");
 export const LEGACY_SCRIPT = path.join(DATA_DIR, "Search-ProjectIntel.ps1");
 const STATE_FILE = path.join(DATA_DIR, "state.json");
-export const SNAPSHOT_DIR = path.join(DATA_DIR, "snapshots");
-export const DIGEST_DIR = path.join(DATA_DIR, "digests");
+const REFRESH_SETTINGS_FILE = path.join(DATA_DIR, "refresh-settings.json");
 const NOTES_DIR = path.join(DATA_DIR, "notes");
 
 const PALETTE = ["#2563eb", "#7c3aed", "#0d9488", "#db2777", "#ea580c", "#16a34a", "#0891b2", "#ca8a04"];
@@ -49,8 +49,8 @@ function writeJson(file: string, data: unknown): void {
 }
 
 export function ensureDataDir(): void {
-  mkdirSync(SNAPSHOT_DIR, { recursive: true });
-  mkdirSync(DIGEST_DIR, { recursive: true });
+  mkdirSync(path.join(readRefreshSettings().historyDir, "snapshots"), { recursive: true });
+  mkdirSync(path.join(readRefreshSettings().historyDir, "digests"), { recursive: true });
   if (!existsSync(PROJECTS_FILE)) writeJson(PROJECTS_FILE, seedFromLegacy());
   if (!existsSync(STATE_FILE)) writeJson(STATE_FILE, { items: {}, refresh: null } satisfies StateFile);
 }
@@ -155,11 +155,11 @@ export function writeProjectNotes(projectId: string, text: string): void {
 }
 
 export function snapshotPath(projectId: string, date: string): string {
-  return path.join(SNAPSHOT_DIR, projectId, `${date}.json`);
+  return path.join(readRefreshSettings().historyDir, "snapshots", projectId, `${date}.json`);
 }
 
 export function snapshotDates(projectId: string): string[] {
-  const dir = path.join(SNAPSHOT_DIR, projectId);
+  const dir = path.join(readRefreshSettings().historyDir, "snapshots", projectId);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
@@ -241,4 +241,74 @@ export function clearRefresh(projectIds: string[], at: string): void {
     if (s.refreshes?.[projectId] === at) delete s.refreshes[projectId];
   }
   writeJson(STATE_FILE, s);
+}
+
+export class RefreshSettingsError extends Error {}
+
+export function readRefreshSettings(defaultPlaybook = ""): RefreshSettings {
+  const defaults: RefreshSettings = {
+    enabled: false, cron: "0 9 * * 1-5", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    instructions: "", refreshFile: defaultPlaybook, historyDir: DATA_DIR,
+  };
+  if (!existsSync(REFRESH_SETTINGS_FILE)) return defaults;
+  return validateRefreshSettings(JSON.parse(readFileSync(REFRESH_SETTINGS_FILE, "utf8")));
+}
+
+export function validateRefreshSettings(value: unknown): RefreshSettings {
+  if (!value || typeof value !== "object") throw new RefreshSettingsError("Refresh settings must be an object.");
+  const settings = value as Record<string, unknown>;
+  if (typeof settings.enabled !== "boolean" ||
+      ["cron", "timezone", "instructions", "refreshFile", "historyDir"].some((key) => typeof settings[key] !== "string")) {
+    throw new RefreshSettingsError("Refresh settings require enabled, cron, timezone, instructions, refreshFile, and historyDir.");
+  }
+  const result: RefreshSettings = {
+    enabled: settings.enabled, cron: String(settings.cron).trim(), timezone: String(settings.timezone).trim(),
+    instructions: String(settings.instructions), refreshFile: String(settings.refreshFile).trim(),
+    historyDir: String(settings.historyDir).trim(),
+  };
+  try {
+    if (result.cron.split(/\s+/).length !== 5) throw new Error("Use five cron fields (minute hour day month weekday).");
+    if (!result.timezone) throw new Error("Timezone is required.");
+    new Intl.DateTimeFormat("en", { timeZone: result.timezone });
+    CronExpressionParser.parse(result.cron, { tz: result.timezone }).next();
+  } catch (err) {
+    throw new RefreshSettingsError(`Invalid cron schedule or timezone: ${(err as Error).message}`);
+  }
+  if (!path.isAbsolute(result.refreshFile) || !path.isAbsolute(result.historyDir)) {
+    throw new RefreshSettingsError("Playbook and history paths must be absolute paths on the server host.");
+  }
+  return result;
+}
+
+export function writeRefreshSettings(value: unknown): RefreshSettings {
+  const settings = validateRefreshSettings(value);
+  // Read before saving so a missing or unreadable playbook cannot be enabled.
+  readFileSync(settings.refreshFile, "utf8");
+  mkdirSync(path.join(settings.historyDir, "snapshots"), { recursive: true });
+  mkdirSync(path.join(settings.historyDir, "digests"), { recursive: true });
+  mkdirSync(path.join(settings.historyDir, "runs"), { recursive: true });
+  writeJson(REFRESH_SETTINGS_FILE, settings);
+  return settings;
+}
+
+export function verifyConfiguredPlaybook(settings: RefreshSettings): void {
+  if (existsSync(REFRESH_SETTINGS_FILE)) readFileSync(settings.refreshFile, "utf8");
+}
+
+export function nextRefreshRun(settings: RefreshSettings, currentDate = new Date()): string | null {
+  return settings.enabled
+    ? CronExpressionParser.parse(settings.cron, { tz: settings.timezone, currentDate }).next().toISOString()
+    : null;
+}
+
+export function writeRefreshRun(run: RefreshRun): void {
+  writeJson(path.join(run.historyDir, "runs", `${run.id}.json`), run);
+}
+
+export function readRefreshRuns(historyDir: string): RefreshRun[] {
+  const dir = path.join(historyDir, "runs");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((file) => /^[\da-f-]+\.json$/i.test(file))
+    .map((file) => JSON.parse(readFileSync(path.join(dir, file), "utf8")) as RefreshRun)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 50);
 }

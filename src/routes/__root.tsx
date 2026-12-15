@@ -13,7 +13,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 const NAV = [
   { to: "/", label: "Focus", exact: true },
   { to: "/backlog", label: "Backlog", exact: false },
-  { to: "/settings", label: "Projects", exact: false },
+  { to: "/settings", label: "Settings", exact: false },
 ] as const;
 
 function RootLayout() {

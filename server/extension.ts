@@ -9,6 +9,7 @@ import { playbookPath } from "./prompts.ts";
 import { setSession, log } from "./log.ts";
 import type { UserState } from "../shared/types.ts";
 import { reorderItem, parseReorderRequest } from "./reorder.ts";
+import { startRefreshScheduler } from "./scheduler.ts";
 import { createDiscoveryRunner, createDiscoveryService } from "./discovery.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -177,12 +178,14 @@ const session = await joinSession({
 });
 
 setSession(session);
+const scheduler = startRefreshScheduler(serverCtx());
 log(`project-intel loaded (data: ${DATA_DIR})`);
 
 let shuttingDown = false;
 async function gracefulShutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  scheduler.stop();
   discovery.stop();
   await Promise.race([
     Promise.all([...instances.values()].map(stopInstance)),

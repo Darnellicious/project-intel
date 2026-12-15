@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BacklogRow, Overview, ProjectDetail, ProjectNotes, ProjectsConfig, UserState } from "../../shared/types.ts";
+import type { BacklogRow, Overview, ProjectDetail, ProjectNotes, ProjectsConfig, RefreshConfiguration, RefreshSettings, UserState } from "../../shared/types.ts";
 import type { Discovery, SetupDetails } from "../../shared/discovery.ts";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -25,6 +25,17 @@ export const useProjectNotes = (id: string) =>
   useQuery({ queryKey: ["project-notes", id], queryFn: () => req<ProjectNotes>("GET", `/api/project/${encodeURIComponent(id)}/notes`) });
 export const useConfig = () =>
   useQuery({ queryKey: ["config"], queryFn: () => req<ProjectsConfig & { dataDir: string }>("GET", "/api/projects") });
+
+export const useRefreshSettings = () =>
+  useQuery({ queryKey: ["refresh-settings"], queryFn: () => req<RefreshConfiguration>("GET", "/api/refresh-settings"), refetchInterval: POLL });
+
+export function useSaveRefreshSettings() {
+  const inv = useInvalidateAll();
+  return useMutation({
+    mutationFn: (settings: RefreshSettings) => req<RefreshConfiguration>("PUT", "/api/refresh-settings", settings),
+    onSuccess: inv,
+  });
+}
 
 function useInvalidateAll() {
   const qc = useQueryClient();

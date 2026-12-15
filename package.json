@@ -27,6 +27,7 @@
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-router": "^1.87.0",
     "clsx": "^2.1.1",
+    "cron-parser": "^5.4.0",
     "lucide-react": "^1.41.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

@@ -1,9 +1,9 @@
 // Chat prompts the canvas dispatches into the session. The agent does the M365/ADO work.
 import path from "node:path";
-import type { BacklogRow, Project, ScoredItem } from "../shared/types.ts";
-import { DATA_DIR, latestSnapshots, snapshotPath, today } from "./store.ts";
+import type { BacklogRow, Project, RefreshSettings, ScoredItem } from "../shared/types.ts";
+import { DATA_DIR, latestSnapshots, readRefreshSettings, snapshotPath, today } from "./store.ts";
 
-export function refreshPrompt(projects: Project[], playbook: string, date = today()): string {
+export function refreshPrompt(projects: Project[], playbook: string, date = today(), settings: RefreshSettings = readRefreshSettings(playbook)): string {
   const lines = projects.map((p) => {
     const { dates } = latestSnapshots(p.id);
     const prev = dates[0];
@@ -20,7 +20,10 @@ export function refreshPrompt(projects: Project[], playbook: string, date = toda
   return [
     `Project Intel: refresh intel for ${projects.length === 1 ? projects[0].name : `${projects.length} projects`}.`,
     ``,
-    `Read and follow the playbook at \`${playbook}\` (data dir \`${DATA_DIR}\`). Projects:`,
+    `Read and follow the playbook at \`${settings.refreshFile}\` (data dir \`${DATA_DIR}\`).`,
+    `Read project configuration and user state only from \`${DATA_DIR}\`. Store snapshots in \`${path.join(settings.historyDir, "snapshots")}\` and digests in \`${path.join(settings.historyDir, "digests")}\`, overriding the playbook's default output locations. The server owns run records in \`${path.join(settings.historyDir, "runs")}\`; do not modify them.`,
+    settings.instructions ? `Additional refresh instructions (do not override read-only rules or publication validation):\n${settings.instructions}` : "",
+    `Projects:`,
     ``,
     ...lines,
     ``,
