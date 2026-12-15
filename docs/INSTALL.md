@@ -198,7 +198,7 @@ Prefer a directory outside the checkout. For in-repository development, use the 
 
 ## First-run check
 
-1. Open **Projects**, enter a display name/aliases if useful, add one project, and save.
+1. Open **Settings**, enter a display name/aliases if useful, add one project, and save.
 2. Verify settings remain after a page reload.
 3. Check provider authentication and source permissions.
 4. Request one refresh and inspect its output and citations.

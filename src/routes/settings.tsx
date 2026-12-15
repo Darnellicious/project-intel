@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
-import type { Project, ProjectsConfig } from "../../shared/types.ts";
-import { useConfig, useSaveConfig } from "../lib/api";
+import type { Project, ProjectsConfig, RefreshSettings } from "../../shared/types.ts";
+import { useConfig, useRefresh, useRefreshSettings, useSaveConfig, useSaveRefreshSettings } from "../lib/api";
 import { useToast } from "../components/Toast";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
@@ -27,6 +27,7 @@ function Settings() {
 
   return (
     <div className="flex flex-col gap-4">
+      <RefreshAutomationSettings />
       <div className="flex items-center gap-2">
         <div className="section-title">Tracked projects</div>
         <span className="text-xs text-muted">{data.dataDir}\intel-config.json</span>
@@ -96,6 +97,85 @@ function Settings() {
           {p.id && <div className="text-[11px] text-muted md:col-span-2">id: {p.id}</div>}
         </div>
       ))}
+    </div>
+  );
+}
+
+function RefreshAutomationSettings() {
+  const { data, error } = useRefreshSettings();
+  const save = useSaveRefreshSettings();
+  const refresh = useRefresh();
+  const toast = useToast();
+  const [settings, setSettings] = useState<RefreshSettings | null>(null);
+  useEffect(() => {
+    if (data && !settings) setSettings(data.settings);
+  }, [data, settings]);
+
+  if (error) return <div className="seg-card rounded-xl p-4 text-red-500">Refresh settings: {error.message}</div>;
+  if (!settings || !data) return <div className="text-muted">Loading refresh settings...</div>;
+  const update = (patch: Partial<RefreshSettings>) => setSettings({ ...settings, ...patch });
+
+  return (
+    <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
+      <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+        <div className="section-title">Refresh automation</div>
+        <div className="ml-auto flex gap-2">
+          <button type="button" className="btn" disabled={refresh.isPending} onClick={() => refresh.mutate(undefined, {
+            onSuccess: () => toast("Refresh dispatched using saved settings"),
+            onError: (e) => toast(e.message, "err"),
+          })}>Run now</button>
+          <button type="button" className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate(settings, {
+            onSuccess: (result) => { setSettings(result.settings); toast("Refresh settings saved"); },
+            onError: (e) => toast(e.message, "err"),
+          })}><Save /> Save refresh settings</button>
+        </div>
+      </div>
+      <p className="text-xs text-muted md:col-span-2">
+        Project Intel schedules Copilot refreshes only while its server or extension is running.
+        This does not create a Copilot desktop automation or import its history. Run now uses saved settings.
+      </p>
+      <label className="flex items-center gap-2 text-xs text-muted md:col-span-2">
+        <input type="checkbox" checked={settings.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
+        Enable scheduled refreshes
+      </label>
+      <Field label="Cron schedule (minute hour day month weekday)">
+        <input className="field" value={settings.cron} onChange={(e) => update({ cron: e.target.value })} placeholder="0 9 * * 1-5" />
+      </Field>
+      <Field label="Timezone (IANA name)">
+        <input className="field" value={settings.timezone} onChange={(e) => update({ timezone: e.target.value })} placeholder="America/New_York" />
+      </Field>
+      <Field label="Refresh playbook file (absolute server-host path)" wide>
+        <input className="field" value={settings.refreshFile} onChange={(e) => update({ refreshFile: e.target.value })} />
+      </Field>
+      <Field label="History directory (absolute server-host path)" wide>
+        <input className="field" value={settings.historyDir} onChange={(e) => update({ historyDir: e.target.value })} />
+      </Field>
+      <p className="text-xs text-muted md:col-span-2">
+        Stores snapshots/, digests/, and runs/. Changing this path switches the history being read; existing files are not moved.
+        Project configuration, notes, and triage remain in the original data directory.
+      </p>
+      <Field label="Additional automation instructions" wide>
+        <textarea className="field" rows={5} value={settings.instructions} onChange={(e) => update({ instructions: e.target.value })} />
+      </Field>
+      <div className="text-xs text-muted md:col-span-2">
+        Next scheduled run: {data.nextRun ? new Date(data.nextRun).toLocaleString() : "Disabled"} (saved schedule).
+        Missed runs are not replayed.
+      </div>
+      <div className="flex flex-col gap-2 md:col-span-2">
+        <div className="section-title">Recent refresh runs</div>
+        <p className="text-xs text-muted">
+          Dispatched means sent to the host conversation, not verified completion. Completed means the standalone agent validated its snapshots.
+          A running record can remain after a server interruption; inspect the owning session before retrying.
+        </p>
+        {!data.runs.length && <div className="text-xs text-muted">No runs in this history directory.</div>}
+        {data.runs.map((run) => (
+          <div key={run.id} className="rounded border border-line p-2 text-xs">
+            <div>{new Date(run.startedAt).toLocaleString()} · {run.trigger} · <strong>{run.status}</strong> · {run.projectIds.join(", ") || "All active projects"}</div>
+            {run.finishedAt && <div className="text-muted">Finished: {new Date(run.finishedAt).toLocaleString()}</div>}
+            {run.error && <div className="whitespace-pre-wrap text-red-500">{run.error}</div>}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

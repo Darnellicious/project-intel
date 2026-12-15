@@ -35,6 +35,8 @@ HEAD bypasses the mutation-origin check but has no separately implemented API ro
 | POST | `/api/item-state` | `{ "key": string, "override": ItemOverride \| null }` |
 | POST | `/api/item-order` | `{ "key": string, "priority": Priority, "order": string[] }` |
 | POST | `/api/refresh` | `{ "dispatched": true, "projectIds": string[] }` |
+| GET | `/api/refresh-settings` | `{ settings: RefreshSettings, nextRun: string \| null, runs: RefreshRun[] }` |
+| PUT | `/api/refresh-settings` | Same shape with saved settings and latest 50 runs |
 | POST | `/api/follow-up` | `{ "dispatched": true, "output"?: string }` |
 | POST | `/api/backlog-draft` | `{ "dispatched": true, "output"?: string }` |
 
@@ -146,6 +148,19 @@ the resulting family order. The returned order is not limited to the currently
 visible/filter-matched browser rows. Invalid reorder requests return 400.
 
 ## Refresh dispatch
+
+`PUT /api/refresh-settings` accepts `enabled` (boolean), `cron` (five-field expression),
+`timezone` (IANA name), `instructions` (string), `refreshFile` (absolute readable file
+path), and `historyDir` (absolute directory path), all required. Invalid fields or
+schedules return 400; path changes during active refreshes return 409; filesystem
+failures return 500. Settings are stored in `DATA_DIR/refresh-settings.json`.
+History reads and writes use `historyDir/snapshots`, `historyDir/digests`, and
+`historyDir/runs`. No migration is performed. `nextRun` is the next future occurrence
+of the saved schedule, or null when disabled, not a guarantee of process uptime.
+
+Manual and scheduled refreshes record running, dispatched (host handoff only),
+completed (standalone validation), or failed status. These are local records, not
+Copilot desktop automation records.
 
 `POST /api/refresh` accepts an optional project-ID array:
 

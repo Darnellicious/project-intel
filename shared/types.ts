@@ -30,6 +30,33 @@ export interface ProjectNotes {
   text: string;
 }
 
+export interface RefreshSettings {
+  enabled: boolean;
+  cron: string;
+  timezone: string;
+  instructions: string;
+  refreshFile: string;
+  historyDir: string;
+}
+
+export interface RefreshRun {
+  id: string;
+  trigger: "manual" | "scheduled";
+  projectIds: string[];
+  startedAt: string;
+  finishedAt?: string;
+  status: "running" | "dispatched" | "completed" | "failed";
+  error?: string;
+  refreshFile: string;
+  historyDir: string;
+}
+
+export interface RefreshConfiguration {
+  settings: RefreshSettings;
+  nextRun: string | null;
+  runs: RefreshRun[];
+}
+
 export interface Source {
   id: string;
   type: SourceType;

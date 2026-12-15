@@ -1,10 +1,11 @@
 // Project Intel HTTP API: JSON reads over the data dir, triage writes, and prompt dispatch.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
 import { sendJson } from "./respond.ts";
 import { buildBacklog, buildOverview, buildProjectDetail, findItem } from "./score.ts";
-import { DATA_DIR, clearRefresh, markRefresh, readConfig, readProjectNotes, setItemState, today, writeConfig, writeProjectNotes } from "./store.ts";
+import { DATA_DIR, clearRefresh, markRefresh, nextRefreshRun, readConfig, readProjectNotes, readRefreshRuns, readRefreshSettings, RefreshSettingsError, setItemState, today, validateRefreshSettings, verifyConfiguredPlaybook, writeConfig, writeProjectNotes, writeRefreshRun, writeRefreshSettings } from "./store.ts";
 import { backlogDraftPrompt, followUpPrompt, refreshPrompt } from "./prompts.ts";
-import type { BacklogRow, ProjectsConfig, ScoredItem, UserState } from "../shared/types.ts";
+import type { BacklogRow, ProjectsConfig, RefreshRun, ScoredItem, UserState } from "../shared/types.ts";
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
 
 export interface ApiContext {
@@ -22,7 +23,29 @@ async function readBody<T>(req: IncomingMessage): Promise<T> {
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Promise<string[]> {
+export async function requestRefresh(ctx: ApiContext, projectIds?: string[], trigger: RefreshRun["trigger"] = "manual"): Promise<string[]> {
+  const settings = readRefreshSettings(ctx.playbook);
+  const run: RefreshRun = {
+    id: randomUUID(), trigger, projectIds: projectIds ?? [], startedAt: new Date().toISOString(),
+    status: "running", refreshFile: settings.refreshFile, historyDir: settings.historyDir,
+  };
+  writeRefreshRun(run);
+  try {
+    verifyConfiguredPlaybook(settings);
+    const ids = await dispatchRefresh(ctx, projectIds, run, settings);
+    run.finishedAt = new Date().toISOString();
+    writeRefreshRun(run);
+    return ids;
+  } catch (err) {
+    run.status = "failed";
+    run.error = (err as Error).message;
+    run.finishedAt = new Date().toISOString();
+    writeRefreshRun(run);
+    throw err;
+  }
+}
+
+async function dispatchRefresh(ctx: ApiContext, projectIds: string[] | undefined, run: RefreshRun, settings: ReturnType<typeof readRefreshSettings>): Promise<string[]> {
   const active = readConfig().projects.filter((p) => p.active);
   const targets = projectIds?.length ? active.filter((p) => projectIds.includes(p.id)) : active;
   if (!targets.length) throw new Error("No matching active projects to refresh.");
@@ -31,12 +54,15 @@ export async function requestRefresh(ctx: ApiContext, projectIds?: string[]): Pr
   if (conflicts.length) throw new Error(`Already refreshing: ${conflicts.join(", ")}`);
 
   const ids = targets.map((p) => p.id);
+  run.projectIds = ids;
+  writeRefreshRun(run);
   for (const id of ids) refreshReservations.add(id);
   const date = today();
   let at: string | undefined;
   try {
     at = markRefresh(ids);
-    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook, date), { kind: "refresh", projectIds: ids, date });
+    const result = await ctx.dispatch(refreshPrompt(targets, ctx.playbook, date, settings), { kind: "refresh", projectIds: ids, date });
+    run.status = result === undefined ? "dispatched" : "completed";
     if (result !== undefined) clearRefresh(ids, at);
   } catch (err) {
     if (at) clearRefresh(ids, at);
@@ -84,6 +110,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
     if (req.method === "GET" && p === "/api/overview") return sendJson(res, 200, buildOverview()), true;
     if (req.method === "GET" && p === "/api/backlog") return sendJson(res, 200, buildBacklog()), true;
     if (req.method === "GET" && p === "/api/projects") return sendJson(res, 200, { ...readConfig(), dataDir: DATA_DIR }), true;
+    if (req.method === "GET" && p === "/api/refresh-settings") {
+      const settings = readRefreshSettings(ctx.playbook);
+      return sendJson(res, 200, { settings, nextRun: nextRefreshRun(settings), runs: readRefreshRuns(settings.historyDir) }), true;
+    }
+    if (req.method === "PUT" && p === "/api/refresh-settings") {
+      let body: unknown;
+      try { body = await readBody<unknown>(req); }
+      catch { return sendJson(res, 400, { error: "invalid JSON" }), true; }
+      const next = validateRefreshSettings(body);
+      const previous = readRefreshSettings(ctx.playbook);
+      if ((next.historyDir !== previous.historyDir || next.refreshFile !== previous.refreshFile) &&
+          (refreshReservations.size || buildOverview().projects.some((project) => project.refreshing))) {
+        return sendJson(res, 409, { error: "Wait for active refreshes to finish before changing paths." }), true;
+      }
+      const settings = writeRefreshSettings(next);
+      return sendJson(res, 200, { settings, nextRun: nextRefreshRun(settings), runs: readRefreshRuns(settings.historyDir) }), true;
+    }
 
     const notesMatch = p.match(/^\/api\/project\/([^/]+)\/notes$/);
     if (notesMatch && (req.method === "GET" || req.method === "PUT")) {
@@ -147,7 +190,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
 
     sendJson(res, 404, { error: "unknown endpoint" });
   } catch (err) {
-    sendJson(res, err instanceof ReorderError ? 400 : 500, { error: (err as Error).message });
+    sendJson(res, err instanceof ReorderError || err instanceof RefreshSettingsError ? 400 : 500, { error: (err as Error).message });
   }
   return true;
 }

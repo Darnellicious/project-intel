@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DATA_DIR, snapshotDates, snapshotPath, today } from "./store.ts";
+import { DATA_DIR, readRefreshSettings, snapshotDates, snapshotPath, today } from "./store.ts";
 import type { ApiContext } from "./api.ts";
 
 const SUCCESS = "PROJECT_INTEL_REFRESH_OK";
@@ -27,10 +27,12 @@ function copilotCommand(): { executable: string; args: string[] } {
 function runCopilot(root: string, prompt: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const command = copilotCommand();
+    const settings = readRefreshSettings(path.join(root, "REFRESH.md"));
     execFile(command.executable, [
       ...command.args,
       "-p", prompt, "-s", "--no-ask-user",
       "--allow-tool=read,write,workiq(retrieve),workiq(ask),workiq(list_agents),ado(wit_work_item),ado(search_workitem),ado(wit_query)", `--add-dir=${DATA_DIR}`,
+      `--add-dir=${settings.historyDir}`, `--add-dir=${path.dirname(settings.refreshFile)}`,
     ], { cwd: root, signal, timeout: 30 * 60_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         reject(new Error(`Copilot CLI agent failed. Install and sign in to Copilot CLI, then check its WorkIQ/ADO MCP authentication and permissions. ${stderr.trim() || err.message}`));
