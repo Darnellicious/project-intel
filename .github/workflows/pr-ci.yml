@@ -47,7 +47,16 @@ jobs:
         run: npm test
 
       - name: Build and package plugin
-        run: npm run package
+        env:
+          PROVIDER_REGISTRY: https://pkgs.dev.azure.com/artifacts-public/23934c1b-a3b5-4b70-9dd3-d1bef4cc72a0/_packaging/AzureArtifacts/npm/registry/
+        run: |
+          npm install --prefix "$RUNNER_TEMP/project-intel-npm-provider" \
+            --omit=optional --ignore-scripts --no-save --package-lock=false --no-audit --no-fund \
+            "@microsoft/artifacts-npm-credprovider@1.2.1" "@microsoft/artifacts-credprovider-linux-x64@2.0.5" \
+            --registry "$PROVIDER_REGISTRY"
+          export PROJECT_INTEL_NPM_PROVIDER_ROOT="$RUNNER_TEMP/project-intel-npm-provider/node_modules/@microsoft/artifacts-npm-credprovider"
+          export PROJECT_INTEL_NPM_PROVIDER_PLATFORM=linux-x64
+          npm run package
 
       - name: Verify distributable layout
         run: node scripts/verify-package.mjs

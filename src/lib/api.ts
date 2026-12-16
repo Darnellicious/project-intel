@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BacklogRow, Overview, ProjectDetail, ProjectNotes, ProjectsConfig, RefreshConfiguration, RefreshSettings, UserState } from "../../shared/types.ts";
+import type { BacklogRow, Overview, PackageRegistryConfiguration, ProjectDetail, ProjectNotes, ProjectsConfig, RefreshConfiguration, RefreshSettings, UserState } from "../../shared/types.ts";
 import type { Discovery, SetupDetails } from "../../shared/discovery.ts";
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -25,6 +25,17 @@ export const useProjectNotes = (id: string) =>
   useQuery({ queryKey: ["project-notes", id], queryFn: () => req<ProjectNotes>("GET", `/api/project/${encodeURIComponent(id)}/notes`) });
 export const useConfig = () =>
   useQuery({ queryKey: ["config"], queryFn: () => req<ProjectsConfig & { dataDir: string }>("GET", "/api/projects") });
+
+export const usePackageRegistry = () =>
+  useQuery({ queryKey: ["package-registry"], queryFn: () => req<PackageRegistryConfiguration>("GET", "/api/package-registry") });
+
+export function useSavePackageRegistry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (registry: string) => req<PackageRegistryConfiguration>("PUT", "/api/package-registry", { registry }),
+    onSuccess: (result) => qc.setQueryData(["package-registry"], result),
+  });
+}
 
 export const useRefreshSettings = () =>
   useQuery({ queryKey: ["refresh-settings"], queryFn: () => req<RefreshConfiguration>("GET", "/api/refresh-settings"), refetchInterval: POLL });

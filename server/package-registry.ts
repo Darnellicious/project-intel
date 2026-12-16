@@ -1,0 +1,67 @@
+import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import type { PackageRegistryConfiguration } from "../shared/types.ts";
+
+const PUBLIC_REGISTRY = "https://registry.npmjs.org/";
+
+export class PackageRegistryError extends Error {}
+
+function registryUrl(value: unknown): string {
+  if (typeof value !== "string") throw new PackageRegistryError("A registry URL is required.");
+  const registry = value.trim();
+  if (registry === PUBLIC_REGISTRY || registry === PUBLIC_REGISTRY.slice(0, -1)) return PUBLIC_REGISTRY;
+  if (!/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+\/npm\/registry\/?$/.test(registry)) {
+    throw new PackageRegistryError("Use the public npm registry or an HTTPS Azure Artifacts npm feed URL without credentials, query parameters, or fragments.");
+  }
+  if (registry.split("/").some((part) => {
+    try { return [".", ".."].includes(decodeURIComponent(part)); }
+    catch { return true; }
+  })) throw new PackageRegistryError("Invalid Azure Artifacts feed URL.");
+  return registry.endsWith("/") ? registry : `${registry}/`;
+}
+
+function sourceFile(root?: string): string | null {
+  if (!root) return null;
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name?: string; private?: boolean };
+    if (manifest.name !== "project-intel" || manifest.private !== true) return null;
+    const file = path.join(root, ".npmrc");
+    if (!lstatSync(file).isFile()) throw new PackageRegistryError("The source .npmrc must be a regular file, not a symbolic link.");
+    return file;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+export function readPackageRegistry(root?: string): PackageRegistryConfiguration {
+  const file = sourceFile(root);
+  if (!file) return { available: false, file: null, registry: null };
+  const text = readFileSync(file, "utf8");
+  const matches = [...text.matchAll(/^[ \t]*registry[ \t]*=[ \t]*(.*?)[ \t]*\r?$/gm)];
+  const registry = registryUrl(matches.at(-1)?.[1] ?? PUBLIC_REGISTRY);
+  return { available: true, file, registry };
+}
+
+export function writePackageRegistry(root: string | undefined, input: unknown): PackageRegistryConfiguration {
+  if (!input || typeof input !== "object" || !("registry" in input) || Object.keys(input).some((key) => key !== "registry")) {
+    throw new PackageRegistryError("Only a registry URL is accepted; configure authentication outside Project Intel.");
+  }
+  const registry = registryUrl(input.registry);
+  const file = sourceFile(root);
+  if (!file) throw new PackageRegistryError("Package registry configuration is available only in a Project Intel source checkout.");
+  const original = readFileSync(file, "utf8");
+  const newline = original.includes("\r\n") ? "\r\n" : "\n";
+  const lines = original.split(/\r?\n/).filter((line) => !/^[ \t]*registry[ \t]*=/.test(line));
+  if (lines.at(-1) === "") lines.pop();
+  const text = [...lines, `registry=${registry}`, ""].join(newline);
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, text, { encoding: "utf8", flag: "wx", mode: lstatSync(file).mode });
+    renameSync(temporary, file);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  return { available: true, file, registry };
+}

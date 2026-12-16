@@ -56,16 +56,25 @@ jobs:
           python scripts/release-plugin.py plan --event "$EVENT_NAME" --repository "$GH_REPO" --output "$GITHUB_OUTPUT" "${args[@]}"
 
   build:
-    name: Validate and package release
+    name: Validate and package ${{ matrix.platform }}
     needs: check
     if: needs.check.outputs.needs_release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win32-x64
+            native: win-x64
+          - platform: linux-x64
+            native: linux-x64
+          - platform: linux-arm64
+            native: linux-arm64
     env:
       RELEASE_TAG: ${{ needs.check.outputs.tag }}
       RELEASE_SHA: ${{ needs.check.outputs.sha }}
+      PROJECT_INTEL_NPM_PROVIDER_PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,13 +93,22 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Stage the pinned Microsoft npm provider for this target
+        env:
+          NATIVE_PROVIDER: ${{ matrix.native }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/project-intel-npm-provider" \
+            --force --omit=optional --ignore-scripts --no-save --package-lock=false --no-audit --no-fund \
+            "@microsoft/artifacts-npm-credprovider@1.2.1" "@microsoft/artifacts-credprovider-$NATIVE_PROVIDER@2.0.5" \
+            --registry https://pkgs.dev.azure.com/artifacts-public/23934c1b-a3b5-4b70-9dd3-d1bef4cc72a0/_packaging/AzureArtifacts/npm/registry/
+          echo "PROJECT_INTEL_NPM_PROVIDER_ROOT=$RUNNER_TEMP/project-intel-npm-provider/node_modules/@microsoft/artifacts-npm-credprovider" >> "$GITHUB_ENV"
       - run: npm run package
       - name: Archive and verify plugin
         run: python scripts/release-plugin.py archive --tag "$RELEASE_TAG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform }}
           path: |
             .output/releases/*.tar.gz
             .output/releases/*.sha256
@@ -119,7 +137,7 @@ jobs:
           python-version: "3.13"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          pattern: release-${{ github.run_id }}-${{ github.run_attempt }}-*
           merge-multiple: true
           path: .output/releases
       - name: Revalidate commit, create tag, and publish without replacing binaries

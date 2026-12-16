@@ -13,6 +13,7 @@ const agent = createStandaloneAgent(root);
 const discovery = createDiscoveryService(createDiscoveryRunner(root));
 const instance: Instance = { instanceId: "standalone", server: null, url: null };
 const context = {
+  sourceRoot: root,
   distDir: path.join(root, "dist"),
   playbook: playbookPath(root),
   dispatch: agent.dispatch,

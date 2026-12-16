@@ -65,13 +65,29 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.directory = self.root / ".output" / "releases"
         self.stage = self.root / ".output" / "project-intel"
-        self.files = {name: b"content" for name in release.REQUIRED}
+        self.files = {name: b"content" for name in release.REQUIRED | {
+            release.PROVIDER + name for name in release.WINDOWS_PROVIDER_FILES
+        }}
         self.files.update({
             ".claude-plugin/plugin.json": json.dumps({"name": "project-intel", "version": TAG[1:]}).encode(),
             "agency.json": json.dumps({"pluginId": release.PLUGIN_ID}).encode(),
             ".mcp.json": b'{"mcpServers": {}}',
             release.RUNTIME + "dist/assets/app.js": b"built canvas",
+            release.PROVIDER + "npm/package.json": json.dumps({
+                "name": "@microsoft/artifacts-npm-credprovider", "version": "1.2.1", "license": "MIT",
+            }).encode(),
+            release.PROVIDER + "runtime/package.json": json.dumps({
+                "name": "@microsoft/artifacts-credprovider-win-x64", "version": "2.0.5", "license": "MIT",
+            }).encode(),
         })
+        self.files[release.PROVIDER + "manifest.json"] = json.dumps({
+            "schemaVersion": 1, "platform": "win32-x64", "npmVersion": "1.2.1", "nativeVersion": "2.0.5",
+            "files": {
+                name[len(release.PROVIDER):]: hashlib.sha256(content).hexdigest()
+                for name, content in self.files.items()
+                if name.startswith(release.PROVIDER) and name != release.PROVIDER + "manifest.json"
+            },
+        }).encode()
         for name, content in self.files.items():
             self.write(self.stage / name, content)
             if name in release.ROOT_FILES:
@@ -95,14 +111,39 @@ class ReleaseTests(unittest.TestCase):
             for name, content in (files if files is not None else self.files).items():
                 entry = tarfile.TarInfo("project-intel/" + name)
                 entry.size = len(content)
+                entry.mode = 0o755 if release.executable_file(name) else 0o644
                 tar.addfile(entry, io.BytesIO(content))
             if special is not None:
                 tar.addfile(special)
         return buffer.getvalue()
 
-    def bundle(self):
-        release.create_bundle(self.root, self.directory, TAG)
-        return release.verify_bundle(self.directory, TAG)
+    def platform_files(self, platform):
+        files = {name: content for name, content in self.files.items()
+                 if name not in {release.PROVIDER + name for name in release.WINDOWS_PROVIDER_FILES}}
+        required = release.WINDOWS_PROVIDER_FILES if platform == "win32-x64" else release.LINUX_PROVIDER_FILES
+        files.update({release.PROVIDER + name: b"content" for name in required})
+        native = "win-x64" if platform == "win32-x64" else platform
+        files[release.PROVIDER + "runtime/package.json"] = json.dumps({
+            "name": "@microsoft/artifacts-credprovider-" + native, "version": "2.0.5", "license": "MIT",
+        }).encode()
+        manifest_path = release.PROVIDER + "manifest.json"
+        manifest = json.loads(files[manifest_path])
+        manifest["platform"] = platform
+        manifest["files"] = {
+            name[len(release.PROVIDER):]: hashlib.sha256(content).hexdigest()
+            for name, content in files.items() if name.startswith(release.PROVIDER) and name != manifest_path
+        }
+        files[manifest_path] = json.dumps(manifest).encode()
+        return files
+
+    def bundle(self, tag=TAG):
+        release.create_bundle(self.root, self.directory, tag)
+        for platform in release.PLATFORMS[1:]:
+            archive = self.archive(self.platform_files(platform))
+            name, checksum = release.asset_names(tag, platform)
+            self.write(self.directory / name, archive)
+            self.write(self.directory / checksum, f"{hashlib.sha256(archive).hexdigest()}  {name}\n".encode())
+        return release.verify_bundle(self.directory, tag)
 
     def publish(self):
         release.publish_release(self.directory, TAG, SHA, self.github)
@@ -118,12 +159,13 @@ class ReleaseTests(unittest.TestCase):
         manifest = json.loads(self.files[".claude-plugin/plugin.json"])
         manifest["version"] = "1.2.3"
         self.files[".claude-plugin/plugin.json"] = json.dumps(manifest).encode()
-        archive = self.archive()
-        name = "project-intel-v1.2.3.tar.gz"
-        self.github.assets = {
-            name: archive,
-            name + ".sha256": f"{hashlib.sha256(archive).hexdigest()}  {name}\n".encode(),
-        }
+        self.github.assets = {}
+        for platform in release.PLATFORMS:
+            archive = self.archive(self.files if platform == "win32-x64" else self.platform_files(platform))
+            name, checksum = release.asset_names("v1.2.3", platform)
+            self.github.assets.update({
+                name: archive, checksum: f"{hashlib.sha256(archive).hexdigest()}  {name}\n".encode(),
+            })
         self.github.release = {
             "id": 1, "tag_name": "v1.2.3", "draft": False, "prerelease": False,
         }
@@ -149,7 +191,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.marketplace_files(self.root, self.github)
         self.github.corrupt_download = False
-        self.github.assets.pop("project-intel-v1.2.3.tar.gz.sha256")
+        self.github.assets.pop(release.asset_names("v1.2.3")[1])
         with self.assertRaisesRegex(ValueError, "incomplete"):
             release.marketplace_files(self.root, self.github)
 
@@ -308,11 +350,70 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Incomplete"):
                 release.inspect_archive(self.archive({k: v for k, v in self.files.items() if k != name}), TAG)
 
+    def test_provider_inventory_rejects_modified_binaries_and_wrong_platform(self):
+        modified = {**self.files, release.PROVIDER + "runtime/bin/coreclr.dll": b"modified"}
+        with self.assertRaisesRegex(ValueError, "provider"):
+            release.inspect_archive(self.archive(modified), TAG)
+        manifest_path = release.PROVIDER + "manifest.json"
+        manifest = json.loads(self.files[manifest_path])
+        manifest["platform"] = "linux-x64"
+        with self.assertRaisesRegex(ValueError, "provider"):
+            release.inspect_archive(self.archive({**self.files, manifest_path: json.dumps(manifest).encode()}), TAG)
+
+    def test_linux_archives_preserve_native_executable_permissions_and_target_identity(self):
+        for platform in release.PLATFORMS[1:]:
+            with self.subTest(platform=platform):
+                files = self.platform_files(platform)
+                files[release.PROVIDER + "runtime/bin/createdump"] = b"native dump helper"
+                manifest_path = release.PROVIDER + "manifest.json"
+                manifest = json.loads(files[manifest_path])
+                manifest["files"]["runtime/bin/createdump"] = hashlib.sha256(b"native dump helper").hexdigest()
+                files[manifest_path] = json.dumps(manifest).encode()
+                for name in release.WINDOWS_PROVIDER_FILES:
+                    (self.stage / (release.PROVIDER + name)).unlink(missing_ok=True)
+                for name, content in files.items():
+                    self.write(self.stage / name, content)
+                release.create_bundle(self.root, self.directory, TAG, platform)
+                payload = release.verify_bundle(self.directory, TAG, platform)
+                archive_name, _ = release.asset_names(TAG, platform)
+                self.assertEqual(release.inspect_archive(payload[archive_name], TAG), files)
+                with tarfile.open(fileobj=io.BytesIO(payload[archive_name]), mode="r:gz") as archive:
+                    for entry in archive:
+                        if release.executable_file(entry.name[len("project-intel/"):]):
+                            self.assertEqual(entry.mode, 0o755)
+                wrong = "linux-arm64" if platform == "linux-x64" else "linux-x64"
+                with self.assertRaisesRegex(ValueError, "platform"):
+                    release.create_bundle(self.root, self.directory, TAG, wrong)
+                with self.assertRaisesRegex(ValueError, "provider"):
+                    release.inspect_archive(self.archive({
+                        name: content for name, content in files.items()
+                        if name != release.PROVIDER + "runtime/bin/libhostpolicy.so"
+                    }), TAG)
+                name, checksum = release.asset_names(TAG, wrong)
+                with self.assertRaisesRegex(ValueError, "platform"):
+                    release.verify_payload({
+                        name: payload[archive_name],
+                        checksum: f"{hashlib.sha256(payload[archive_name]).hexdigest()}  {name}\n".encode(),
+                    }, TAG, wrong)
+
+    def test_archive_rejects_lost_provider_executable_permission(self):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for name, content in self.platform_files("linux-x64").items():
+                entry = tarfile.TarInfo("project-intel/" + name)
+                entry.size = len(content)
+                entry.mode = 0o644
+                archive.addfile(entry, io.BytesIO(content))
+        with self.assertRaisesRegex(ValueError, "permission"):
+            release.inspect_archive(buffer.getvalue(), TAG)
+
     def test_extra_private_development_and_unsafe_files_fail(self):
         for name in [
             "package.json", "server/private.ts", "node_modules/private.js",
             ".env", "skills/refresh/.env.local", "skills/refresh/tests/test.py",
             "skills/refresh/scripts/__pycache__/cached.pyc",
+            "skills/ado-auth-readiness/scripts/unexpected.ps1",
+            "skills/ado-auth-readiness/scripts/vsts-npm-auth.exe",
             "skills/refresh/references/notes/private.md", "skills/refresh/references/credentials.json",
             release.RUNTIME + "dist/assets/source.js.map",
             release.RUNTIME + "dist/assets/snapshots/private.js",
@@ -382,7 +483,8 @@ class ReleaseTests(unittest.TestCase):
         for file in [self.root / "plugin/.claude-plugin/plugin.json", self.stage / ".claude-plugin/plugin.json",
                      self.root / "package.json", self.root / "package-lock.json"]:
             file.write_bytes(file.read_bytes().replace(TAG[1:].encode(), stable[1:].encode()))
-        release.create_bundle(self.root, self.directory, stable)
+        self.files[".claude-plugin/plugin.json"] = (self.stage / ".claude-plugin/plugin.json").read_bytes()
+        self.bundle(stable)
         release.publish_release(self.directory, stable, SHA, self.github)
         self.assertFalse(self.github.release["prerelease"])
 
@@ -393,7 +495,7 @@ class ReleaseTests(unittest.TestCase):
         self.github.assets[first] = expected[first]
         self.publish()
         self.assertEqual(self.github.assets, expected)
-        self.assertEqual(len([w for w in self.github.writes if w[0] == "upload"]), 1)
+        self.assertEqual(len([w for w in self.github.writes if w[0] == "upload"]), len(expected) - 1)
 
     def test_published_rerun_is_verified_and_never_mutated(self):
         self.github.assets = self.bundle()

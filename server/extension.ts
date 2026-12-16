@@ -19,6 +19,7 @@ ensureDataDir();
 const discovery = createDiscoveryService(createDiscoveryRunner(__dirname));
 
 const serverCtx = (): ServerContext => ({
+  sourceRoot: __dirname,
   distDir: DIST_DIR,
   playbook: playbookPath(__dirname),
   dispatch: (message: string) => session.send(message),

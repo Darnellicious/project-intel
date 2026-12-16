@@ -23,7 +23,8 @@ export default tseslint.config(
     },
   },
   {
-    files: ["server/**/*.ts", "tests/**/*.ts", "scripts/**/*.{js,mjs,ts}", "*.{js,mjs,ts}"],
+    files: ["server/**/*.ts", "tests/**/*.ts", "scripts/**/*.{js,mjs,ts}",
+      "skills/ado-auth-readiness/scripts/*.mjs", "*.{js,mjs,ts}"],
     languageOptions: { globals: globals.node },
   },
   {

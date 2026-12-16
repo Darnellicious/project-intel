@@ -24,15 +24,38 @@ SOURCE_FILES = {
 }
 RUNTIME = "extensions/project-intel/"
 VITE_MANIFEST = RUNTIME + "dist/.vite/manifest.json"
+PROVIDER = "providers/azure-artifacts/"
+PLATFORMS = ("win32-x64", "linux-x64", "linux-arm64")
+PROVIDER_FILES = {
+    "artifacts-npm-credprovider.cmd", "artifacts-npm-credprovider", "artifacts-npm-credprovider.mjs",
+    "npm/package.json", "npm/LICENSE.txt", "npm/README.md", "npm/bin/index.js",
+    "npm/dist/artifacts-npm-credprovider.cjs", "npm/dist/resources/resources.json",
+    "runtime/package.json", "runtime/LICENSE.txt", "runtime/README.md", "runtime/index.js",
+    "runtime/bin/CredentialProvider.Microsoft.dll",
+    "runtime/bin/CredentialProvider.Microsoft.deps.json",
+    "runtime/bin/CredentialProvider.Microsoft.runtimeconfig.json",
+    "runtime/bin/System.Private.CoreLib.dll",
+    "runtime/bin/LICENSE", "runtime/bin/ThirdPartyNotices.txt",
+}
+WINDOWS_PROVIDER_FILES = {
+    "runtime/bin/CredentialProvider.Microsoft.exe", "runtime/bin/hostfxr.dll",
+    "runtime/bin/hostpolicy.dll", "runtime/bin/coreclr.dll", "runtime/bin/msalruntime.dll",
+}
+LINUX_PROVIDER_FILES = {
+    "runtime/bin/CredentialProvider.Microsoft", "runtime/bin/libhostfxr.so",
+    "runtime/bin/libhostpolicy.so", "runtime/bin/libcoreclr.so",
+}
 REQUIRED = ROOT_FILES | {
     RUNTIME + "extension.mjs", RUNTIME + "dist/index.html", RUNTIME + "REFRESH.md",
     "skills/ado-auth-readiness/SKILL.md",
     "skills/ado-auth-readiness/references/identity-boundaries.md",
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
     "skills/project-intel-refresh-v2/SKILL.md",
     "skills/project-intel-refresh-v2/references/refresh-checkpoints.md",
     "skills/project-intel-refresh-v2/scripts/artifacts.py",
     "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
-}
+} | {PROVIDER + name for name in PROVIDER_FILES | {"manifest.json"}}
 FORBIDDEN = {
     "node_modules", "tests", "__pycache__", "snapshots", "digests", "notes",
     "credentials", ".git", ".cache", ".npm", ".vite", ".tanstack",
@@ -138,10 +161,12 @@ def plan_release(root, event, github, tag=None):
             if not current["draft"] and not explicit_tag:
                 assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
                 names = [a["name"] for a in assets]
-                if len(names) != 2 or set(names) != set(asset_names(tag)):
+                expected_names = {name for platform in PLATFORMS for name in asset_names(tag, platform)}
+                if len(names) != len(expected_names) or set(names) != expected_names:
                     raise ValueError("Published release is incomplete or has unexpected assets.")
                 payload = {a["name"]: github.download(a) for a in assets}
-                verify_payload(payload, tag)
+                for platform in PLATFORMS:
+                    verify_payload(payload, tag, platform)
                 return plan
     plan["needs_release"] = True
     return plan
@@ -173,7 +198,17 @@ def safe_path(name):
 
 
 def allowed_file(name):
+    if name.startswith(PROVIDER):
+        relative = name[len(PROVIDER):]
+        return relative in PROVIDER_FILES | WINDOWS_PROVIDER_FILES | LINUX_PROVIDER_FILES | {"manifest.json", "runtime/bin/createdump"} or re.fullmatch(
+            r"runtime/bin/[A-Za-z0-9][A-Za-z0-9 ._-]*\.(?:dll|exe|pdb|xml|txt|docx|so(?:\.\d+)*)", relative,
+        ) is not None
     if name in ROOT_FILES or name in {RUNTIME + "extension.mjs", RUNTIME + "REFRESH.md"}:
+        return True
+    if name in {
+        "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+        "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
+    }:
         return True
     parts = PurePosixPath(name).parts
     if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
@@ -188,6 +223,45 @@ def allowed_file(name):
         return True
     return name.startswith(RUNTIME + "dist/assets/") and PurePosixPath(name).suffix in {
         ".js", ".css", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",
+    }
+
+
+def validate_provider(files):
+    manifest = json.loads(files[PROVIDER + "manifest.json"])
+    inventory = manifest.get("files")
+    if (
+        manifest.get("schemaVersion") != 1 or manifest.get("platform") not in PLATFORMS
+        or manifest.get("npmVersion") != "1.2.1" or manifest.get("nativeVersion") != "2.0.5"
+        or not isinstance(inventory, dict) or not PROVIDER_FILES <= inventory.keys()
+    ):
+        raise ValueError("Invalid bundled provider manifest.")
+    native_files = WINDOWS_PROVIDER_FILES if manifest["platform"] == "win32-x64" else LINUX_PROVIDER_FILES
+    if not native_files <= inventory.keys():
+        raise ValueError("Incomplete bundled provider runtime.")
+    actual = {
+        name[len(PROVIDER):]: data for name, data in files.items()
+        if name.startswith(PROVIDER) and name != PROVIDER + "manifest.json"
+    }
+    if actual.keys() != inventory.keys() or any(
+        not allowed_file(PROVIDER + name) or hashlib.sha256(data).hexdigest() != inventory[name]
+        for name, data in actual.items()
+    ):
+        raise ValueError("Bundled provider files do not match their inventory.")
+    for folder, name, version in [
+        ("npm", "@microsoft/artifacts-npm-credprovider", "1.2.1"),
+        ("runtime", "@microsoft/artifacts-credprovider-" + (
+            "win-x64" if manifest["platform"] == "win32-x64" else manifest["platform"]), "2.0.5"),
+    ]:
+        package = json.loads(files[PROVIDER + folder + "/package.json"])
+        if package.get("name") != name or package.get("version") != version or package.get("license") != "MIT":
+            raise ValueError("Invalid bundled provider package metadata.")
+
+
+def executable_file(name):
+    return name in {
+        PROVIDER + "artifacts-npm-credprovider",
+        PROVIDER + "runtime/bin/CredentialProvider.Microsoft",
+        PROVIDER + "runtime/bin/createdump",
     }
 
 
@@ -211,6 +285,8 @@ def inspect_archive(archive, tag):
                 continue
             if entry.name.endswith("/"):
                 raise ValueError("Regular file has a directory path: " + entry.name)
+            if executable_file(name) and entry.mode & 0o111 != 0o111:
+                raise ValueError("Provider executable permission is missing: " + entry.name)
             total += entry.size
             if total > 128 * 1024 * 1024 or not allowed_file(name):
                 raise ValueError("Unexpected or oversized archive content: " + entry.name)
@@ -218,33 +294,43 @@ def inspect_archive(archive, tag):
     missing = REQUIRED - files.keys()
     if missing or not any(name.startswith(RUNTIME + "dist/assets/") for name in files):
         raise ValueError("Incomplete plugin archive; missing required files/assets: " + ", ".join(sorted(missing)))
+    validate_provider(files)
     validate_metadata(files, tag, packaged=True)
     json.loads(files[".mcp.json"])
     return files
 
 
-def asset_names(tag):
+def asset_names(tag, platform="win32-x64"):
     version_for(tag)
-    archive = "project-intel-" + tag + ".tar.gz"
+    if platform not in PLATFORMS:
+        raise ValueError("Unsupported provider platform.")
+    archive = "project-intel-" + tag + "-" + platform + ".tar.gz"
     return archive, archive + ".sha256"
 
 
-def verify_payload(payload, tag):
-    archive_name, checksum_name = asset_names(tag)
+def verify_payload(payload, tag, platform="win32-x64"):
+    archive_name, checksum_name = asset_names(tag, platform)
     archive = payload[archive_name]
     checksum = payload[checksum_name]
     expected = f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n".encode()
     if checksum != expected:
         raise ValueError("Archive checksum does not match its sidecar.")
-    inspect_archive(archive, tag)
+    files = inspect_archive(archive, tag)
+    if json.loads(files[PROVIDER + "manifest.json"])["platform"] != platform:
+        raise ValueError("Archive provider platform does not match the asset name.")
     return {archive_name: archive, checksum_name: checksum}
 
 
-def verify_bundle(directory, tag):
-    return verify_payload({name: (directory / name).read_bytes() for name in asset_names(tag)}, tag)
+def verify_bundle(directory, tag, platform=None):
+    payload = {}
+    for target in (platform,) if platform else PLATFORMS:
+        payload.update(verify_payload({
+            name: (directory / name).read_bytes() for name in asset_names(tag, target)
+        }, tag, target))
+    return payload
 
 
-def create_bundle(root, directory, tag):
+def create_bundle(root, directory, tag, platform=None):
     metadata = source_metadata(root, tag)
     stage = root / ".output" / "project-intel"
     if stage.is_symlink() or not stage.is_dir():
@@ -262,24 +348,27 @@ def create_bundle(root, directory, tag):
     for name in ROOT_FILES:
         if files.get(name) != metadata[name]:
             raise ValueError("Packaged metadata/documentation differs from the checkout: " + name)
+    target = json.loads(files[PROVIDER + "manifest.json"])["platform"]
+    if platform is not None and target != platform:
+        raise ValueError("Staged provider platform does not match the requested archive target.")
     # Normalize tar/gzip timestamps, ownership, and permissions for safe reruns.
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for name, content in sorted(files.items()):
             entry = tarfile.TarInfo("project-intel/" + name)
             entry.size = len(content)
-            entry.mode = 0o644
+            entry.mode = 0o755 if executable_file(name) else 0o644
             tar.addfile(entry, io.BytesIO(content))
     archive = gzip.compress(buffer.getvalue(), mtime=0)
     if inspect_archive(archive, tag) != files:
         raise ValueError("Archive contents differ from the staged package.")
     directory.mkdir(parents=True, exist_ok=True)
-    archive_name, checksum_name = asset_names(tag)
+    archive_name, checksum_name = asset_names(tag, target)
     (directory / archive_name).write_bytes(archive)
     (directory / checksum_name).write_text(
         f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n", encoding="ascii", newline="\n",
     )
-    verify_bundle(directory, tag)
+    verify_bundle(directory, tag, target)
 
 
 class GitHub:
@@ -370,10 +459,12 @@ def marketplace_files(root, github):
         raise ValueError("A published stable release is required for the marketplace.")
     assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
     names = [asset["name"] for asset in assets]
-    if len(names) != 2 or set(names) != set(asset_names(tag)):
+    expected_names = {name for platform in PLATFORMS for name in asset_names(tag, platform)}
+    if len(names) != len(expected_names) or set(names) != expected_names:
         raise ValueError("Stable release is incomplete or has unexpected assets.")
     payload = {asset["name"]: github.download(asset) for asset in assets}
-    verify_payload(payload, tag)
+    for platform in PLATFORMS:
+        verify_payload(payload, tag, platform)
     files = inspect_archive(payload[asset_names(tag)[0]], tag)
     catalog = (root / "plugin/.github/plugin/marketplace.json").read_bytes()
     metadata = json.loads(catalog)
@@ -437,6 +528,7 @@ def main():
     parser.add_argument("--allow-untagged", action="store_true")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--directory", type=Path, default=Path(".output/releases"))
+    parser.add_argument("--platform", choices=PLATFORMS)
     args = parser.parse_args()
     if args.command == "marketplace":
         if not args.repository:
@@ -460,9 +552,9 @@ def main():
         validate_commit(args.root, args.tag, args.sha, args.branch,
                         require_tag=not args.allow_untagged and args.command != "publish")
     if args.command == "archive":
-        create_bundle(args.root, args.directory, args.tag)
+        create_bundle(args.root, args.directory, args.tag, args.platform)
     elif args.command == "verify":
-        verify_bundle(args.directory, args.tag)
+        verify_bundle(args.directory, args.tag, args.platform)
     elif args.command == "publish":
         if not args.repository:
             parser.error("--repository is required for publication.")

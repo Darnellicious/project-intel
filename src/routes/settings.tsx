@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import type { Project, ProjectsConfig, RefreshSettings } from "../../shared/types.ts";
-import { useConfig, useRefresh, useRefreshSettings, useSaveConfig, useSaveRefreshSettings } from "../lib/api";
+import { useConfig, usePackageRegistry, useRefresh, useRefreshSettings, useSaveConfig, useSavePackageRegistry, useSaveRefreshSettings } from "../lib/api";
 import { useToast } from "../components/Toast";
 import { ProjectDiscovery } from "../components/ProjectDiscovery";
 import { appendDiscoveredProject } from "../../shared/discovery";
@@ -31,6 +31,7 @@ function Settings() {
   return (
     <div className="flex flex-col gap-4">
       <RefreshAutomationSettings />
+      <PackageRegistrySettings />
       <div className="flex items-center gap-2">
         <div className="section-title">Tracked projects</div>
         <span className="text-xs text-muted">{data.dataDir}\intel-config.json</span>
@@ -105,6 +106,72 @@ function Settings() {
           {p.id && <div className="text-[11px] text-muted md:col-span-2">id: {p.id}</div>}
         </div>
       ))}
+    </div>
+  );
+}
+
+function PackageRegistrySettings() {
+  const { data, error } = usePackageRegistry();
+  const save = useSavePackageRegistry();
+  const toast = useToast();
+  const [provider, setProvider] = useState<"npm" | "azure-artifacts" | null>(null);
+  const [feed, setFeed] = useState("");
+
+  if (error) return <div className="seg-card rounded-xl p-4 text-red-500">Package registry: {error.message}</div>;
+  if (!data) return <div className="text-muted">Loading package registry...</div>;
+  if (!data.available) return (
+    <div className="seg-card rounded-xl p-4">
+      <div className="section-title">Package registry (optional)</div>
+      <p className="mt-2 text-xs text-muted">
+        Available only when running from a Project Intel source checkout. Prebuilt plugins do not install npm dependencies.
+      </p>
+    </div>
+  );
+  const selected = provider ?? (data.registry === "https://registry.npmjs.org/" ? "npm" : "azure-artifacts");
+  const feedUrl = provider === null ? (selected === "azure-artifacts" ? data.registry ?? "" : "") : feed;
+  return (
+    <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
+      <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+        <div className="section-title">Package registry (optional)</div>
+        <button type="button" className="btn btn-primary ml-auto" disabled={save.isPending || (selected === "azure-artifacts" && !feedUrl.trim())}
+          onClick={() => save.mutate(selected === "npm" ? "https://registry.npmjs.org/" : feedUrl, {
+            onSuccess: () => { setProvider(null); toast("Source checkout package registry saved"); },
+            onError: (e) => toast(e.message, "err"),
+          })}><Save /> Save package registry</button>
+      </div>
+      <p className="text-xs text-muted md:col-span-2">
+        npm remains the package manager. Azure Artifacts can proxy public npm packages when your feed has npmjs.com configured as an upstream source.
+        Saving changes only this source checkout's .npmrc for future npm commands; it does not install packages or change global npm settings.
+        Scoped registry settings are preserved and may route scoped packages separately.
+      </p>
+      <Field label="Package source">
+        <select className="field" disabled={save.isPending} value={selected} onChange={(e) => {
+          if (selected === "azure-artifacts") setFeed(feedUrl);
+          setProvider(e.target.value === "npm" ? "npm" : "azure-artifacts");
+        }}>
+          <option value="npm">Public npm (default)</option>
+          <option value="azure-artifacts">Azure DevOps Artifacts</option>
+        </select>
+      </Field>
+      {selected === "azure-artifacts" && <Field label="Azure Artifacts npm registry URL">
+        <input className="field" type="url" disabled={save.isPending} value={feedUrl}
+          placeholder="https://pkgs.dev.azure.com/org/project/_packaging/feed/npm/registry/"
+          onChange={(e) => { setProvider("azure-artifacts"); setFeed(e.target.value); }} />
+      </Field>}
+      <p className="text-xs text-muted break-all md:col-span-2">Configuration file: {data.file}</p>
+      <p className="text-xs text-muted md:col-span-2">
+        Use the registry URL from Azure Artifacts' Connect to feed instructions. The plugin bundles Microsoft's
+        {" "}<code>artifacts-npm-credprovider</code> and a target-specific runtime (Windows x64 or glibc Linux x64/ARM64).
+        Windows setup:
+        {" "}<code>skills\ado-auth-readiness\scripts\Setup-AzureArtifactsNpm.ps1</code>.
+        Run it explicitly with -ProjectRoot, or add -CheckOnly for an offline bundle check.
+        Linux setup: <code>node skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs --project-root &lt;checkout&gt;</code>
+        {" "}(add --check-only for a bundle check). Use the matching bundle; Linux requires MSAL libraries and a working keyring
+        to avoid unencrypted token caches. Alpine/musl requires Microsoft's separate portable provider and .NET 8.
+        No provider download or global installation is needed. Credentials stay in user-level npm configuration; do not enter them here or commit them.
+        {" "}<a className="underline" href="https://learn.microsoft.com/en-us/azure/devops/artifacts/npm/npmrc?view=azure-devops" target="_blank" rel="noreferrer">Authentication setup</a>.
+        This setting does not configure Copilot CLI or MCP authentication.
+      </p>
     </div>
   );
 }
