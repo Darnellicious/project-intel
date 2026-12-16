@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -280,6 +281,35 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 release.plan_release(self.root, "schedule", self.github)
         self.assertEqual(self.github.writes, [])
+
+    def test_release_checkout_requires_default_branch_ancestry(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/release.yml").read_text()
+        step = workflow.split("      - name: Verify and check out the release commit\n", 1)[1]
+        script = step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        script = "\n".join(line[10:] for line in script.splitlines())
+        release.run(["git", "init", "--quiet"], cwd=self.root)
+        commit = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                  "commit", "--allow-empty", "--quiet", "-m"]
+        release.run([*commit, "ancestor"], cwd=self.root)
+        ancestor = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
+        release.run([*commit, "default"], cwd=self.root)
+        default = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
+        release.run(["git", "update-ref", "refs/remotes/origin/main", default], cwd=self.root)
+        release.run([*commit, "untrusted"], cwd=self.root)
+        untrusted = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
+
+        for candidate, accepted in [(ancestor, True), (default, True), (untrusted, False),
+                                    (ancestor[:12], False), ("0" * 40, False)]:
+            with self.subTest(candidate=candidate):
+                release.run(["git", "checkout", "--quiet", "--detach", default], cwd=self.root)
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", script], cwd=self.root,
+                    env={**os.environ, "RELEASE_SHA": candidate, "DEFAULT_BRANCH": "main"},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                head = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
+                self.assertEqual(head, candidate if accepted else default)
 
     def test_planning_propagates_api_errors_and_corrupt_assets(self):
         self.github.assets = self.bundle()
