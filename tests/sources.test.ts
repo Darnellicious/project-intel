@@ -23,7 +23,13 @@ test("GitHub repositories accept owner/name or a github.com URL", () => {
   assert.equal(normalizeGithubRepo("https://github.com/octo/app.git/"), "octo/app");
   assert.equal(normalizeGithubRepo("https://github.com/octo/app.git?ref=main"), "octo/app");
   assert.equal(normalizeGithubRepo("octo/app.git/"), "octo/app");
-  for (const invalid of ["octo-org", "octo/../etc", "https://example.com/a/b", "-bad/name", "a/b/c", ""]) {
+  assert.equal(normalizeGithubRepo("a-b-c/repo"), "a-b-c/repo");
+  assert.equal(normalizeGithubRepo(`${"a".repeat(39)}/repo`), `${"a".repeat(39)}/repo`);
+  for (const invalid of [
+    "octo-org", "octo/../etc", "https://example.com/a/b", "-bad/name", "a/b/c", "",
+    "bad-/repo", "bad--owner/repo", `${"a".repeat(40)}/repo`,
+    "https://github.com/orgs/acme/discussions", "https://github.com/settings/profile", "Marketplace/actions",
+  ]) {
     assert.equal(normalizeGithubRepo(invalid), null, invalid);
   }
 });
