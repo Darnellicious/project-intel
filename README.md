@@ -115,11 +115,11 @@ The same interactive UI can also run as a **standalone local browser app** backe
 
 Both engines are declared in optional `agency.json`; that declaration is not evidence of runtime compatibility. Standard Copilot reads the shared legacy `.claude-plugin/plugin.json` manifest without Agency metadata. The companion skills use the host's available tools and fail explicitly when a dependency is unavailable. Runtime availability, invocation, and behavior must be checked separately in each engine. Cross-platform runtime behavior is also not yet verified.
 
-The plugin includes connection definitions for the hosted WorkIQ and Azure DevOps MCP servers. The general-purpose `workiq`, `ado`, and `az` skills are optional external helpers, not prerequisites. A legacy collector or another desktop client is not required. No credentials, user data, or server implementations are bundled.
+The plugin includes connection definitions for the hosted WorkIQ, Azure DevOps, and GitHub (read-only) MCP servers. The general-purpose `workiq`, `ado`, and `az` skills are optional external helpers, not prerequisites. A legacy collector or another desktop client is not required. No credentials, user data, or server implementations are bundled.
 
 ## MCP connections
 
-The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and `X-MCP-Readonly` set to `"false"`. This disables read-only tool filtering and may expose write-capable tools, subject to the signed-in account's permissions and host approvals. Specify the organization in each Azure DevOps tool call. Refresh collection remains read-only; exposing write-capable tools does not authorize their use during a refresh.
+The root `.mcp.json` is included in the distributable plugin. WorkIQ uses Microsoft's hosted endpoint; Azure DevOps uses the organization-independent remote endpoint with the `wit` and `repos` toolsets and `X-MCP-Readonly` set to `"false"`. This disables read-only tool filtering and may expose write-capable tools, subject to the signed-in account's permissions and host approvals. Specify the organization in each Azure DevOps tool call. Refresh collection remains read-only; exposing write-capable tools does not authorize their use during a refresh. GitHub uses GitHub's hosted MCP server at its read-only endpoint with the `issues` and `discussions` toolsets; it reads a token from the `GITHUB_PERSONAL_ACCESS_TOKEN` environment variable, so no token is stored in the repository.
 
 Sign in to Copilot using `copilot login`, then use `/mcp` in the loaded interactive
 session to inspect and authenticate `workiq` and `ado` through the host's normal consent
@@ -139,8 +139,8 @@ Installing this plugin or discovering a server does not prove authentication or 
 access. An SDK-owned session may have a different plugin and MCP configuration; verify
 its connections separately.
 
-GitHub issues and discussions use Copilot CLI's built-in GitHub MCP server, so they need no
-extra connection. Slack is optional and not bundled: it needs your own Slack app and an MCP
+GitHub issues and discussions use the bundled read-only `github` connection once
+`GITHUB_PERSONAL_ACCESS_TOKEN` is set, and fall back to Copilot CLI's built-in GitHub MCP server. Slack is optional and not bundled: it needs your own Slack app and an MCP
 server named `slack` in your Copilot configuration. Both are off until a project turns them on;
 see [optional sources](https://github.com/Darnellicious/project-intel/blob/main/docs/INSTALL.md#optional-github-issues-and-discussions).
 
@@ -154,7 +154,7 @@ Plugin metadata is separated from app source and build tooling:
 plugin/.claude-plugin/plugin.json  Shared plugin manifest for both engines
 plugin/agency.json             Optional Agency identity, engines, and owners
 plugin/.github/plugin/marketplace.json  Distribution-branch catalog (source: .)
-.mcp.json                      Hosted WorkIQ and ADO connections
+.mcp.json                      Hosted WorkIQ, ADO, and GitHub connections
 package.json                   Root build, test, and packaging commands
 skills/                        Companion skills and snapshot validator
 src/                           React canvas UI

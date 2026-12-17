@@ -16,6 +16,14 @@
         "X-MCP-Toolsets": "wit,repos",
         "X-MCP-Readonly": "false"
       }
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/readonly",
+      "headers": {
+        "X-MCP-Toolsets": "issues,discussions",
+        "Authorization": "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
     }
   }
 }

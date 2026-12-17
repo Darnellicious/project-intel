@@ -10,7 +10,11 @@ import type { Project } from "../shared/types.ts";
 const SUCCESS = "PROJECT_INTEL_REFRESH_OK";
 
 const BASE_TOOLS = ["read", "write", "workiq(retrieve)", "workiq(ask)", "workiq(list_agents)", "ado(wit_work_item)", "ado(search_workitem)", "ado(wit_query)"];
-/** Read tools of the GitHub MCP server that is built into Copilot CLI. */
+/**
+ * Read tools of the GitHub MCP server: the plugin's own `github` server from .mcp.json (read-only endpoint,
+ * token from GITHUB_PERSONAL_ACCESS_TOKEN), with the server built into Copilot CLI as a fallback.
+ */
+const GITHUB_SERVERS = ["github", "github-mcp-server"];
 export const GITHUB_ISSUE_TOOLS = ["issue_read", "list_issues", "search_issues"];
 export const GITHUB_DISCUSSION_TOOLS = ["list_discussions", "get_discussion", "get_discussion_comments", "list_discussion_categories"];
 /** Read tools of Slack's MCP server, which the user adds to Copilot CLI under the name `slack`. */
@@ -31,8 +35,10 @@ export function sourceToolArgs(projects: Project[]): { allow: string[]; args: st
   const slack = projects.some((project) => slackChannels(project).length > 0);
   return {
     allow: [
-      ...(issues ? GITHUB_ISSUE_TOOLS : []).map((tool) => `github-mcp-server(${tool})`),
-      ...(discussions ? GITHUB_DISCUSSION_TOOLS : []).map((tool) => `github-mcp-server(${tool})`),
+      ...GITHUB_SERVERS.flatMap((server) => [
+        ...(issues ? GITHUB_ISSUE_TOOLS : []),
+        ...(discussions ? GITHUB_DISCUSSION_TOOLS : []),
+      ].map((tool) => `${server}(${tool})`)),
       ...(slack ? SLACK_READ_TOOLS : []).map((tool) => `slack(${tool})`),
     ],
     args: discussions ? ["--add-github-mcp-toolset", "discussions"] : [],

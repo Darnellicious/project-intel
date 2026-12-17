@@ -159,22 +159,28 @@ Avoid duplicate server definitions if your host already supplies a connection.
 
 ### Optional: GitHub issues and discussions
 
-Nothing extra is bundled or installed for GitHub. Copilot CLI has a built-in GitHub MCP
-server (`github-mcp-server`) that signs in with your Copilot account, so `copilot login`
-is enough for repositories that account can read. Turn the source on per project in
-**Settings** by listing repositories and ticking **Issues**, **Discussions**, or both.
+The plugin's `.mcp.json` includes a `github` connection to GitHub's hosted MCP server at
+its read-only endpoint (`https://api.githubcopilot.com/mcp/readonly`) with the `issues`
+and `discussions` toolsets. It reads your token from the `GITHUB_PERSONAL_ACCESS_TOKEN`
+environment variable, so no token is stored in the repository.
 
-- Issues use the built-in server's default `issues` toolset.
-- Discussions need its `discussions` toolset. The standalone app adds it automatically
-  (`--add-github-mcp-toolset discussions`) only when a project turns discussions on. In a
-  canvas host, start the session with that flag, or the refresh reports discussions as a
-  coverage gap.
-- The standalone app approves only these read tools: `issue_read`, `list_issues`,
-  `search_issues`, `list_discussions`, `get_discussion`, `get_discussion_comments`, and
-  `list_discussion_categories`.
+1. Create a fine-grained personal access token with read-only **Issues**,
+   **Discussions**, and **Metadata** permissions on the repositories you want to read
+   (or a classic token with `repo` for private repositories).
+2. Set it as `GITHUB_PERSONAL_ACCESS_TOKEN` in your shell profile or user environment,
+   then restart Copilot CLI. Check the connection with `/mcp show github`.
+3. Turn the source on per project in **Settings** by listing repositories and ticking
+   **Issues**, **Discussions**, or both.
 
-If your host runs without built-in MCP servers, configure a GitHub MCP server through the
-host's MCP settings instead and keep its token out of this repository.
+Until the token is set, the `github` connection shows as unavailable; that doesn't affect
+projects that leave GitHub off. Refreshes then fall back to Copilot CLI's built-in GitHub
+MCP server (`github-mcp-server`), which signs in with your Copilot account. Its default
+toolsets include issues; for discussions the standalone app adds
+`--add-github-mcp-toolset discussions` when a project turns discussions on.
+
+The standalone app approves only these read tools, on either server: `issue_read`,
+`list_issues`, `search_issues`, `list_discussions`, `get_discussion`,
+`get_discussion_comments`, and `list_discussion_categories`.
 
 ### Optional: Slack
 

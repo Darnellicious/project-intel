@@ -71,8 +71,9 @@ Each action launches a separate Copilot CLI process from the checkout.
 
 The command allows local read/write tools, selected WorkIQ reads, and the named ADO
 read tools. When a selected project turns on GitHub issues or discussions, or lists Slack
-channels, it also approves those servers' read tools (and adds the built-in GitHub server's
-`discussions` toolset when needed); otherwise the arguments are unchanged. It has a 30-minute timeout and a bounded output buffer. This is not a sandbox:
+channels, it also approves those servers' read tools (for GitHub on both the bundled `github`
+server and the built-in `github-mcp-server`, adding the built-in server's `discussions`
+toolset when needed); otherwise the arguments are unchanged. It has a 30-minute timeout and a bounded output buffer. This is not a sandbox:
 the CLI's existing saved permissions, workspace trust, and account configuration still
 matter. Stopping the standalone process aborts outstanding CLI actions.
 
