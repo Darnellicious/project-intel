@@ -284,6 +284,7 @@ class ReleaseTests(unittest.TestCase):
             for event in ["push", "schedule", "workflow_dispatch"]:
                 with self.subTest(version=version, event=event), \
                         patch.object(release, "run", return_value=SHA), \
+                        patch.object(release, "remote_tags", return_value={}), \
                         patch.object(release, "remote_tag_commit", return_value=None):
                     plan = release.plan_release(self.root, event, self.github)
                     self.assertEqual(plan["tag"], "v" + version)
@@ -366,6 +367,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(plan["needs_release"])
         self.assertEqual(self.github.writes, [])
 
+    def test_source_version_drafts_and_releases_need_every_published_release(self):
+        self.set_source_version("1.3.0")
+        published = {"id": 1, "tag_name": "v1.2.5", "target_commitish": "c" * 40,
+                     "draft": False, "prerelease": False}
+        stale = lambda root, ancestor, commit: commit != "d" * 40
+        # An unfinished v1.3.0 draft at a commit without v1.2.5 isn't resumed; the newer merge ships.
+        draft = {"id": 2, "tag_name": "v1.3.0", "target_commitish": "d" * 40, "draft": True, "prerelease": False}
+        tags = {"v1.2.5": "c" * 40, "v1.3.0": "d" * 40}
+        plan, _ = self.plan_with_releases([published, draft], tags, base_tagged="d" * 40, contains_latest=stale)
+        self.assertEqual(plan, {"tag": "v1.3.1", "sha": SHA, "needs_release": True})
+        # The same draft at the commit being planned is simply skipped.
+        plan, _ = self.plan_with_releases([published, draft], tags, head="d" * 40,
+                                          base_tagged="d" * 40, contains_latest=stale)
+        self.assertEqual(plan, {"tag": "v1.3.0", "sha": "d" * 40, "needs_release": False})
+        # An untagged source version is released only from a commit containing v1.2.5.
+        plan, _ = self.plan_with_releases([published], {"v1.2.5": "c" * 40}, base_tagged=None,
+                                          contains_latest=False)
+        self.assertFalse(plan["needs_release"])
+        plan, _ = self.plan_with_releases([published], {"v1.2.5": "c" * 40}, base_tagged=None)
+        self.assertEqual(plan, {"tag": "v1.3.0", "sha": SHA, "needs_release": True})
+
     def test_unpublished_tags_reserve_numbers_without_blocking_releases(self):
         self.set_source_version("1.2.0")
         published = {"id": 1, "tag_name": "v1.2.0", "target_commitish": "c" * 40,
@@ -424,6 +446,7 @@ class ReleaseTests(unittest.TestCase):
     def test_explicit_tags_may_name_a_later_patch_but_not_another_minor(self):
         self.set_source_version("1.2.0")
         with patch.object(release, "run", return_value=SHA), \
+                patch.object(release, "remote_tags", return_value={}), \
                 patch.object(release, "remote_tag_commit", return_value=SHA):
             self.assertTrue(release.plan_release(self.root, "push", self.github, "v1.2.5")["needs_release"])
             with self.assertRaisesRegex(ValueError, "later patch"):

@@ -302,14 +302,31 @@ def plan_release(root, event, github, tag=None):
     tagged = remote_tag_commit(root, tag)
     if explicit_tag and tagged != sha:
         raise ValueError("Explicit release tag must exist and match the event commit.")
+    stable = "-rc." not in tag
+
+    def missing_release(commit):
+        # Stable releases must contain every published stable release, so stale code never ships.
+        return stable and newer_release_missing(root, github, remote_tags(root), commit, tag)
+
     if tagged is None:
+        missing = missing_release(sha)
+        if missing:
+            print("Commit does not contain the published release " + missing + "; skipping " + tag + ".")
+            return plan
         plan["needs_release"] = True
         return plan
     plan["sha"] = tagged
     current = existing_release(github, tag, tagged)
     if current is None or current["draft"] or explicit_tag:
-        plan["needs_release"] = True
-        return plan
+        missing = missing_release(tagged)
+        if not missing:
+            plan["needs_release"] = True
+            return plan
+        print("Tagged commit does not contain the published release " + missing + "; not resuming " + tag + ".")
+        if explicit_tag or tagged == sha:
+            return plan
+        # A stale unfinished release doesn't block newer merges: release them as the next patch.
+        return plan_next_patch(root, base, sha, github)
     if tagged == sha:
         verify_published(github, current, tag)
         return plan
