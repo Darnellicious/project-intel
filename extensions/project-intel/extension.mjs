@@ -9435,6 +9435,62 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+
+// shared/sources.ts
+var GITHUB_REPO = /^(?=[A-Za-z0-9-]{1,39}\/)[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100}$/;
+var RESERVED_OWNERS = /* @__PURE__ */ new Set([
+  "about",
+  "apps",
+  "codespaces",
+  "collections",
+  "contact",
+  "customer-stories",
+  "dashboard",
+  "enterprise",
+  "enterprises",
+  "events",
+  "explore",
+  "features",
+  "gist",
+  "issues",
+  "join",
+  "login",
+  "marketplace",
+  "new",
+  "notifications",
+  "organizations",
+  "orgs",
+  "pricing",
+  "pulls",
+  "search",
+  "security",
+  "settings",
+  "site",
+  "sponsors",
+  "stars",
+  "topics",
+  "trending",
+  "users"
+]);
+function normalizeGithubRepo(value) {
+  let text2 = value.trim();
+  const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+\/[^/?#]+)/i.exec(text2);
+  if (url) text2 = url[1];
+  text2 = text2.replace(/\/+$/, "").replace(/\.git$/i, "");
+  const owner = text2.split("/")[0].toLowerCase();
+  return GITHUB_REPO.test(text2) && !RESERVED_OWNERS.has(owner) && !text2.endsWith("/.") && !text2.endsWith("/..") ? text2 : null;
+}
+function githubScope(project) {
+  const repos = [...new Set((project.githubRepos ?? []).map(normalizeGithubRepo).filter((repo) => repo !== null))];
+  const issues = project.githubIssues === true;
+  const discussions = project.githubDiscussions === true;
+  return repos.length && (issues || discussions) ? { repos, issues, discussions } : null;
+}
+function slackChannels(project) {
+  return [...new Set((project.slackChannels ?? []).map((channel) => channel.trim()).filter(Boolean))];
+}
+
+// server/store.ts
 var DATA_DIR = path.resolve(process.env.PROJECT_INTEL_DATA ?? path.join(os.homedir(), "Documents", "CopilotAutomations", "project-intel"));
 var PROJECTS_FILE = path.join(DATA_DIR, "intel-config.json");
 var LEGACY_PROJECTS_FILE = path.join(DATA_DIR, "projects.json");
@@ -9500,6 +9556,14 @@ function readConfig() {
   cfg.projects = (cfg.projects ?? []).map((p, i) => normalizeProject(p, i));
   return cfg;
 }
+function cleanList(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of value) {
+    if (typeof entry === "string" && entry.trim()) seen.add(entry.trim());
+  }
+  return [...seen];
+}
 function normalizeProject(p, i) {
   return {
     id: p.id || slugify(p.name ?? `project-${i}`),
@@ -9509,6 +9573,10 @@ function normalizeProject(p, i) {
     channels: p.channels ?? [],
     people: p.people ?? [],
     adoHints: p.adoHints,
+    slackChannels: cleanList(p.slackChannels),
+    githubRepos: [...new Set(cleanList(p.githubRepos).map((repo) => normalizeGithubRepo(repo) ?? repo))],
+    githubIssues: p.githubIssues === true,
+    githubDiscussions: p.githubDiscussions === true,
     lookbackDays: p.lookbackDays ?? 14,
     color: p.color ?? PALETTE[i % PALETTE.length],
     active: p.active ?? true
@@ -9945,6 +10013,16 @@ function findItem(key) {
 
 // server/prompts.ts
 import path2 from "node:path";
+function githubLine(p) {
+  const scope = githubScope(p);
+  if (!scope) return "";
+  const kinds = [scope.issues ? "issues" : "", scope.discussions ? "discussions" : ""].filter(Boolean).join(" and ");
+  return `  - GitHub ${kinds}: ${scope.repos.join(", ")}`;
+}
+function slackLine(p) {
+  const channels = slackChannels(p);
+  return channels.length ? `  - Slack channels: ${channels.join(", ")}` : "";
+}
 function refreshPrompt(projects, playbook, date = today(), settings = readRefreshSettings(playbook)) {
   const lines = projects.map((p) => {
     const { dates } = latestSnapshots(p.id);
@@ -9953,6 +10031,8 @@ function refreshPrompt(projects, playbook, date = today(), settings = readRefres
       `- **${p.name}** (id \`${p.id}\`)`,
       `  - keywords: ${p.keywords.join(", ") || "(none)"}; channels: ${p.channels.join(", ") || "(none)"}; people: ${(p.people ?? []).join(", ") || "(none)"}; lookback: ${p.lookbackDays ?? 14}d`,
       p.adoHints ? `  - ADO hints: ${p.adoHints}` : "",
+      githubLine(p),
+      slackLine(p),
       `  - write: \`${snapshotPath(p.id, date)}\``,
       prev ? `  - previous snapshot: \`${snapshotPath(p.id, prev)}\`` : `  - previous snapshot: none (first run)`
     ].filter(Boolean).join("\n");
@@ -9969,6 +10049,7 @@ ${settings.instructions}` : "",
     ...lines,
     ``,
     `Reconcile previous items against their linked Teams threads, PRs, and ADO work items beyond the discovery lookback, using the configured me.name and me.aliases. Preserve IDs and user state, cite status transitions, and report unavailable or ambiguous evidence as described in the playbook.`,
+    projects.some((p) => githubScope(p) || slackChannels(p).length) ? `Also reconcile items linked to GitHub issues, GitHub discussions, and Slack threads for projects that configure those sources. Use only read tools for them.` : "",
     `Read-only: do not send messages or modify external systems or state.json. Keep chat output brief.`
   ].join("\n");
 }
@@ -9987,7 +10068,7 @@ function followUpPrompt(item) {
     `- Sources:`,
     srcList(item.sources),
     ``,
-    `Use available authorized WorkIQ read tools to check the latest on this thread; the workiq skill is optional. If source tools are unavailable, report that explicitly rather than claiming current evidence. Then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review \u2014 do not send anything.`
+    `Use the available authorized read tools that match the sources (WorkIQ for Microsoft 365, GitHub for issues and discussions, Slack for Slack threads) to check the latest on this thread; the workiq skill is optional. If source tools are unavailable, report that explicitly rather than claiming current evidence. Then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review \u2014 do not send anything.`
   ].filter((l) => l !== "").join("\n");
 }
 function backlogDraftPrompt(row) {
@@ -10416,7 +10497,7 @@ async function handleApi(req, res, ctx) {
       const { key } = await readBody(req);
       const found = key ? findItem(key) : null;
       if (!found) return sendJson(res, 404, { error: "item not found" }), true;
-      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found) : backlogDraftPrompt(found), { kind: "draft" });
+      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found) : backlogDraftPrompt(found), { kind: "draft", projectIds: [found.projectId] });
       return sendJson(res, 200, { dispatched: true, output }), true;
     }
     sendJson(res, 404, { error: "unknown endpoint" });
@@ -10873,6 +10954,10 @@ var session2 = await joinSession({
               channels: { type: "array", items: { type: "string" } },
               people: { type: "array", items: { type: "string" } },
               adoHints: { type: "string" },
+              slackChannels: { type: "array", items: { type: "string" } },
+              githubRepos: { type: "array", items: { type: "string" } },
+              githubIssues: { type: "boolean" },
+              githubDiscussions: { type: "boolean" },
               lookbackDays: { type: "number" },
               active: { type: "boolean" }
             },

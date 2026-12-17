@@ -1,21 +1,21 @@
 {
-  "_BacklogCard-EjphK8DE.js": {
-    "file": "assets/BacklogCard-EjphK8DE.js",
+  "_BacklogCard-CNwgYOo-.js": {
+    "file": "assets/BacklogCard-CNwgYOo-.js",
     "name": "BacklogCard",
     "imports": [
       "index.html",
-      "_SortableList-bz25SjpR.js"
+      "_SortableList-RpatDbQS.js"
     ]
   },
-  "_SortableList-bz25SjpR.js": {
-    "file": "assets/SortableList-bz25SjpR.js",
+  "_SortableList-RpatDbQS.js": {
+    "file": "assets/SortableList-RpatDbQS.js",
     "name": "SortableList",
     "imports": [
       "index.html"
     ]
   },
   "index.html": {
-    "file": "assets/index-CF_dKaTW.js",
+    "file": "assets/index-bNzJWKAq.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
@@ -30,39 +30,39 @@
     ]
   },
   "src/routes/backlog.tsx?tsr-split=component": {
-    "file": "assets/backlog-B8aIh-Si.js",
+    "file": "assets/backlog-DhCj3Tw_.js",
     "name": "backlog",
     "src": "src/routes/backlog.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_BacklogCard-EjphK8DE.js",
-      "_SortableList-bz25SjpR.js"
+      "_BacklogCard-CNwgYOo-.js",
+      "_SortableList-RpatDbQS.js"
     ]
   },
   "src/routes/index.tsx?tsr-split=component": {
-    "file": "assets/index-BuoKtzJ9.js",
+    "file": "assets/index-Bm-hQxQs.js",
     "name": "index",
     "src": "src/routes/index.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_SortableList-bz25SjpR.js"
+      "_SortableList-RpatDbQS.js"
     ]
   },
   "src/routes/project.$id.tsx?tsr-split=component": {
-    "file": "assets/project._id-DmAcfv8l.js",
+    "file": "assets/project._id-CGiJ5TEJ.js",
     "name": "project._id",
     "src": "src/routes/project.$id.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_SortableList-bz25SjpR.js",
-      "_BacklogCard-EjphK8DE.js"
+      "_SortableList-RpatDbQS.js",
+      "_BacklogCard-CNwgYOo-.js"
     ]
   },
   "src/routes/settings.tsx?tsr-split=component": {
-    "file": "assets/settings-CJyGj4kC.js",
+    "file": "assets/settings-CloqJIHS.js",
     "name": "settings",
     "src": "src/routes/settings.tsx?tsr-split=component",
     "isDynamicEntry": true,

@@ -53,7 +53,7 @@ def url_identity(value):
 def check_source(source):
     if not isinstance(source, dict) or not all(safe_text(source.get(k)) for k in ("id", "title", "type")):
         raise ValueError("Discovery requires a valid source")
-    if source["type"] not in ("email", "chat", "channel", "meeting", "document", "workitem", "other"):
+    if source["type"] not in ("email", "chat", "channel", "meeting", "document", "workitem", "issue", "discussion", "other"):
         raise ValueError("Invalid discovery source type")
     for key in ("date", "from"):
         if key in source and source[key] is not None and not safe_text(source[key]):
