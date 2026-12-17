@@ -420,6 +420,10 @@ class ReleaseTests(unittest.TestCase):
             # A published release whose tag was moved stops releases instead of trusting the tag.
             with self.assertRaisesRegex(ValueError, "no longer matches"):
                 release.newer_release_missing(self.root, self.github, {**tags, "v1.3.0": "d" * 40}, SHA)
+            # So does one whose tag was deleted, since it would otherwise drop out of the check.
+            without_tag = {name: commit for name, commit in tags.items() if name != "v1.2.0"}
+            with self.assertRaisesRegex(ValueError, "v1.2.0 has no tag"):
+                release.newer_release_missing(self.root, self.github, without_tag, SHA)
 
     def test_explicit_stable_tags_without_every_published_release_fail(self):
         self.set_source_version("1.3.0")

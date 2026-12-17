@@ -272,9 +272,12 @@ def newer_release_missing(root, github, tags, sha, tag=None):
     """Return the highest published stable release, on any line, whose commit sha doesn't contain."""
     published = {
         r["tag_name"]: r["target_commitish"] for r in github.pages("/releases?per_page=100")
-        if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag and r["tag_name"] in tags
+        if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag
     }
     for name, target in published.items():
+        # A deleted or moved tag would hide a release from the ancestry check, so both stop the release.
+        if name not in tags:
+            raise ValueError("Published release " + name + " has no tag; maintainer recovery is required.")
         if target != tags[name]:
             raise ValueError("Published release " + name + " no longer matches its tag; maintainer recovery is required.")
     # Explicit tags can publish a lower version on a newer commit, so every release is checked.
