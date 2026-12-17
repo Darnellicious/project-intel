@@ -389,6 +389,10 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA), "v1.3.0")
             contains.assert_called_once_with(self.root, "e" * 40, SHA)
             self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA, "v1.3.0"), "v1.2.0")
+        # A lower version published later on newer code is still required.
+        with patch.object(self.github, "pages", return_value=releases), \
+                patch.object(release, "is_ancestor", side_effect=lambda root, a, b: a == "e" * 40):
+            self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA), "v1.2.0")
         with patch.object(self.github, "pages", return_value=releases), \
                 patch.object(release, "is_ancestor", return_value=True):
             self.assertIsNone(release.newer_release_missing(self.root, self.github, tags, SHA))

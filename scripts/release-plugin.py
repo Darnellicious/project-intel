@@ -269,15 +269,16 @@ def plan_next_patch(root, base, sha, github):
 
 
 def newer_release_missing(root, github, tags, sha, tag=None):
-    """Return the latest published stable release, on any line, whose commit sha doesn't contain."""
-    published = [
+    """Return the highest published stable release, on any line, whose commit sha doesn't contain."""
+    published = {
         r["tag_name"] for r in github.pages("/releases?per_page=100")
         if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag and r["tag_name"] in tags
-    ]
-    if not published:
-        return None
-    latest = max(published, key=version_key)
-    return None if is_ancestor(root, tags[latest], sha) else latest
+    }
+    # Explicit tags can publish a lower version on a newer commit, so every release is checked.
+    for name in sorted(published, key=version_key, reverse=True):
+        if not is_ancestor(root, tags[name], sha):
+            return name
+    return None
 
 
 def is_ancestor(root, ancestor, commit):
