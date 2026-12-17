@@ -94,6 +94,9 @@ settings to user-level npm configuration first. Scoped overrides can send scoped
 packages elsewhere. Environment variables and command-line flags can also override
 the registry. With npm's default `replace-registry-host=npmjs`, public npm URLs in the
 lockfile resolve through the selected feed during subsequent installs.
+If the checkout's `.npmrc` is missing, saving creates a local registry override.
+Existing quoted registry values and unquoted inline comments are recognized by
+the reader and authentication helpers.
 
 Authenticate separately using the feed's
 [npm authentication instructions](https://learn.microsoft.com/en-us/azure/devops/artifacts/npm/npmrc?view=azure-devops).

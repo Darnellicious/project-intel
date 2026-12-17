@@ -7,6 +7,26 @@ const PUBLIC_REGISTRY = "https://registry.npmjs.org/";
 
 export class PackageRegistryError extends Error {}
 
+function npmrcValue(value: string): string {
+  const text = value.trim();
+  if (text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1);
+  if (text.startsWith('"') && text.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return typeof parsed === "string" ? parsed : text;
+    } catch { return text; }
+  }
+  return text.replace(/(?<!\\)[;#].*$/, "").trim();
+}
+
+function sourceText(file: string): string {
+  try { return readFileSync(file, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
+  }
+}
+
 function registryUrl(value: unknown): string {
   if (typeof value !== "string") throw new PackageRegistryError("A registry URL is required.");
   const registry = value.trim();
@@ -27,7 +47,8 @@ function sourceFile(root?: string): string | null {
     const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name?: string; private?: boolean };
     if (manifest.name !== "project-intel" || manifest.private !== true) return null;
     const file = path.join(root, ".npmrc");
-    if (!lstatSync(file).isFile()) throw new PackageRegistryError("The source .npmrc must be a regular file, not a symbolic link.");
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (stat && !stat.isFile()) throw new PackageRegistryError("The source .npmrc must be a regular file, not a symbolic link.");
     return file;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -38,11 +59,11 @@ function sourceFile(root?: string): string | null {
 export function readPackageRegistry(root?: string): PackageRegistryConfiguration {
   const file = sourceFile(root);
   if (!file) return { available: false, file: null, registry: null };
-  const text = readFileSync(file, "utf8");
+  const text = sourceText(file);
   const matches = [...text.matchAll(/^[ \t]*registry[ \t]*=[ \t]*(.*?)[ \t]*\r?$/gm)];
   let registry: string | null;
   try {
-    registry = registryUrl(matches.at(-1)?.[1] ?? PUBLIC_REGISTRY);
+    registry = registryUrl(npmrcValue(matches.at(-1)?.[1] ?? PUBLIC_REGISTRY));
   } catch (error) {
     if (!(error instanceof PackageRegistryError)) throw error;
     registry = null;
@@ -57,9 +78,10 @@ export function writePackageRegistry(root: string | undefined, input: unknown): 
   const registry = registryUrl(input.registry);
   const file = sourceFile(root);
   if (!file) throw new PackageRegistryError("Package registry configuration is available only in a Project Intel source checkout.");
-  const original = readFileSync(file, "utf8");
+  const original = sourceText(file);
   if (process.platform === "win32" && original.split(/\r?\n/).some((line) => {
-    const key = /^[ \t]*([^#;\s][^=]*?)\s*=/.exec(line)?.[1].split(":").at(-1)?.trim();
+    const raw = /^[ \t]*([^#;\s][^=]*?)\s*=/.exec(line)?.[1];
+    const key = raw === undefined ? undefined : npmrcValue(raw).split(":").at(-1)?.trim();
     return key !== undefined && /^(?:_auth(?:token)?|_password|username|password|key(?:file)?|cert(?:file)?)$/i.test(key);
   })) {
     throw new PackageRegistryError("Cannot safely rewrite a credential-bearing .npmrc on Windows. Move authentication settings to user-level npm configuration first.");
@@ -70,7 +92,7 @@ export function writePackageRegistry(root: string | undefined, input: unknown): 
   const text = [...lines, `registry=${registry}`, ""].join(newline);
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, text, { encoding: "utf8", flag: "wx", mode: lstatSync(file).mode });
+    writeFileSync(temporary, text, { encoding: "utf8", flag: "wx", mode: lstatSync(file, { throwIfNoEntry: false })?.mode ?? 0o600 });
     renameSync(temporary, file);
   } finally {
     rmSync(temporary, { force: true });

@@ -87,6 +87,10 @@ jobs:
         run: |
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$RELEASE_SHA" "refs/remotes/origin/$DEFAULT_BRANCH"
+          git cat-file -e "$RELEASE_SHA:scripts/artifacts-npm-credprovider.mjs" || {
+            echo "Release commit predates platform bundles. Publish a new version from the current source instead." >&2
+            exit 1
+          }
           git checkout --detach "$RELEASE_SHA"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -115,7 +119,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: release-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform }}
+          name: release-${{ github.run_id }}-${{ matrix.platform }}
+          overwrite: true
           path: |
             .output/releases/*.tar.gz
             .output/releases/*.sha256
@@ -144,7 +149,7 @@ jobs:
           python-version: "3.13"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-${{ github.run_id }}-${{ github.run_attempt }}-*
+          pattern: release-${{ github.run_id }}-*
           merge-multiple: true
           path: .output/releases
       - name: Revalidate commit, create tag, and publish without replacing binaries

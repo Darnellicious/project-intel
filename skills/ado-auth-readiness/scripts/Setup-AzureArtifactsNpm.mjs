@@ -18,7 +18,10 @@ export async function setup(args) {
   if (metadata.name !== "project-intel" || metadata.private !== true) throw new Error("Expected a Project Intel source checkout.");
   const config = path.join(project, ".npmrc");
   if (lstatSync(config).isSymbolicLink()) throw new Error("The source .npmrc must not be a symbolic link.");
-  const registry = [...readFileSync(config, "utf8").matchAll(/^\s*registry\s*=\s*(.*?)\s*$/gm)].at(-1)?.[1];
+  let registry = [...readFileSync(config, "utf8").matchAll(/^\s*registry\s*=\s*(.*?)\s*$/gm)].at(-1)?.[1];
+  if (registry?.startsWith('"') && registry.endsWith('"')) registry = JSON.parse(registry);
+  else if (registry?.startsWith("'") && registry.endsWith("'")) registry = registry.slice(1, -1);
+  else registry = registry?.replace(/(?<!\\)[;#].*$/, "").trim();
   if (!registry || !/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+(?:@[^/?#@\s\\]+)?\/npm\/registry\/?$/.test(registry)
     || registry.split("/").some((part) => [".", ".."].includes(decodeURIComponent(part)))) {
     throw new Error("Save a credential-free HTTPS pkgs.dev.azure.com npm registry URL in the source .npmrc first.");

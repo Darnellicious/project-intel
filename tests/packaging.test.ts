@@ -112,6 +112,16 @@ for (const platform of ["linux-x64", "linux-arm64"]) {
         && !!report.header.glibcVersionRuntime,
       authenticated: "not-checked",
     });
+    const feed = registry.trim().slice("registry=".length);
+    for (const value of [`"${feed}"`, `'${feed}'`, `${feed} # local feed`, `${feed} ; local feed`]) {
+      write("source checkout/.npmrc", `registry=${value}\n`);
+      const quoted = spawnSync(process.execPath, [
+        setup, "--project-root", path.join(root, "source checkout"), "--check-only",
+      ], { encoding: "utf8" });
+      assert.equal(quoted.status, 0, quoted.stderr);
+      assert.deepEqual(JSON.parse(quoted.stdout), JSON.parse(check.stdout));
+    }
+    write("source checkout/.npmrc", registry);
     assert.equal(readFileSync(path.join(root, "source checkout/.npmrc"), "utf8"), registry);
     const linkedPlugin = path.join(root, "linked-plugin");
     symlinkSync(output, linkedPlugin, process.platform === "win32" ? "junction" : "dir");
@@ -278,6 +288,17 @@ test.skipIf(process.platform !== "win32")("the installed npm setup script runs c
   assert.equal(readFileSync(path.join(project, ".npmrc"), "utf8"), registry);
   assert.equal(existsSync(path.join(output, "node_modules")), false);
   assert.equal(existsSync(path.join(output, ".npmrc")), false);
+  const feed = registry.trim().slice("registry=".length);
+  for (const value of [`"${feed}"`, `'${feed}'`, `${feed} # local feed`, `${feed} ; local feed`]) {
+    write("source checkout/.npmrc", `registry=${value}\n`);
+    const quoted = spawnSync("powershell.exe", [
+      "-NoProfile", "-File", path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1"),
+      "-ProjectRoot", project, "-CheckOnly",
+    ], { encoding: "utf8" });
+    assert.equal(quoted.status, 0, quoted.stderr);
+    assert.deepEqual(JSON.parse(quoted.stdout), check);
+  }
+  write("source checkout/.npmrc", registry);
   const launcher = path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.cmd");
   const help = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "-"], {
     encoding: "utf8", input: `& '${launcher.replaceAll("'", "''")}' --help\n`,

@@ -7,6 +7,9 @@
 Use Node.js 22.18 or later, npm, and Python 3. The repository's `.npmrc` selects the
 public npm registry. The lockfile pins dependency versions and integrity hashes;
 company package feeds and credentials are not required by its URLs.
+The release workflow regression tests also require Git and Bash on `PATH`.
+On Windows, install Git for Windows and add its `bin` directory (normally
+`C:\Program Files\Git\bin`) to `PATH` before running `npm test`.
 Once the source app is running, **Settings > Package registry (optional)** can
 configure an Azure Artifacts feed with a public npm upstream instead. See the
 [package registry guide](USER-GUIDE.md#configure-a-package-registry-source-checkout-only)
@@ -236,7 +239,10 @@ The immutable `v0.2.0` release retains its original archive/checksum pair and
 pre-provider inventory for planning and marketplace publication. New publication
 still requires all three platform bundles; this exception does not replace assets.
 Matching incomplete drafts or tags left before publication can be retried using their
-tagged commit. Conflicting metadata or published assets fail rather than being replaced.
+tagged commit only if it includes platform-bundle packaging. Unfinished pre-migration
+tags require a new version from current source, not a legacy two-asset publication.
+Retrying failed release jobs retains successful platforms' artifacts within that run.
+Conflicting metadata or published assets fail rather than being replaced.
 Explicit tag events require the remote tag to still exist and resolve to the checked-out
 event commit; only automatic/manual version planning can select an existing tagged commit.
 

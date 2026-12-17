@@ -325,6 +325,10 @@ class ReleaseTests(unittest.TestCase):
         release.run(["git", "init", "--quiet"], cwd=self.root)
         commit = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
                   "commit", "--allow-empty", "--quiet", "-m"]
+        release.run([*commit, "legacy"], cwd=self.root)
+        legacy = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
+        self.write(self.root / "scripts/artifacts-npm-credprovider.mjs", b"platform bundle launcher")
+        release.run(["git", "add", "scripts/artifacts-npm-credprovider.mjs"], cwd=self.root)
         release.run([*commit, "ancestor"], cwd=self.root)
         ancestor = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
         release.run([*commit, "default"], cwd=self.root)
@@ -333,12 +337,14 @@ class ReleaseTests(unittest.TestCase):
         release.run([*commit, "untrusted"], cwd=self.root)
         untrusted = release.run(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
 
-        for candidate, accepted in [(ancestor, True), (default, True), (untrusted, False),
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash, "Release workflow tests require Bash on PATH (Git for Windows includes it).")
+        for candidate, accepted in [(ancestor, True), (default, True), (legacy, False), (untrusted, False),
                                     (ancestor[:12], False), ("0" * 40, False)]:
             with self.subTest(candidate=candidate):
                 release.run(["git", "checkout", "--quiet", "--detach", default], cwd=self.root)
                 result = subprocess.run(
-                    [shutil.which("bash") or "bash", "-e", "-o", "pipefail", "-c", script], cwd=self.root,
+                    [bash, "-e", "-o", "pipefail", "-c", script], cwd=self.root,
                     env={**os.environ, "RELEASE_SHA": candidate, "DEFAULT_BRANCH": "main"},
                     capture_output=True, text=True,
                 )

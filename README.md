@@ -172,7 +172,9 @@ at its root.
 
 ## Build and package
 
-Install Node.js 22.18 or later and npm. Python 3 is needed for snapshot validation and the skill tests. From the repository root:
+Install Node.js 22.18 or later and npm. Python 3 is needed for snapshot validation and the skill tests.
+Git and Bash on `PATH` are required for release workflow regression tests (on Windows,
+install Git for Windows and add `C:\Program Files\Git\bin` to `PATH`). From the repository root:
 
 ```powershell
 npm ci

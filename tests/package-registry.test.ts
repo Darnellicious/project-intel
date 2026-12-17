@@ -74,14 +74,31 @@ test("feed views are accepted while unknown current registries stay private and 
   assert.equal(writePackageRegistry(root, { registry: feed }).registry, feed);
 });
 
+test("quoted registry values and inline comments are read using npmrc syntax", () => {
+  for (const value of [`"${feed}"`, `'${feed}'`, `${feed} # local feed`, `${feed} ; local feed`]) {
+    writeFileSync(file, `registry=${value}\n`);
+    assert.equal(readPackageRegistry(root).registry, feed);
+  }
+  writeFileSync(file, `registry="${feed}#private"\n`);
+  assert.equal(readPackageRegistry(root).registry, null);
+});
+
 test.skipIf(process.platform !== "win32")("Windows refuses to copy credential settings into a replacement npmrc", () => {
-  for (const key of ["//pkgs.dev.azure.com/:_authToken", "_auth", "_password", "username", "keyfile", "cert"]) {
+  for (const key of ["//pkgs.dev.azure.com/:_authToken", '"//pkgs.dev.azure.com/:_authToken"', "_auth", "_password", "username", "keyfile", "cert"]) {
     const original = `registry=${publicRegistry}\n${key}=private-value\n`;
     writeFileSync(file, original);
     assert.throws(() => writePackageRegistry(root, { registry: feed }), /credential-bearing/);
     assert.equal(readFileSync(file, "utf8"), original);
     assert.equal(readdirSync(root).some((name) => name.endsWith(".tmp")), false);
   }
+});
+
+test("a valid checkout without npmrc remains configurable and creates a local override", () => {
+  rmSync(file);
+  assert.deepEqual(readPackageRegistry(root), { available: true, file, registry: publicRegistry });
+  assert.equal(writePackageRegistry(root, { registry: feed }).registry, feed);
+  assert.equal(readFileSync(file, "utf8"), `registry=${feed}\n`);
+  assert.equal(readPackageRegistry(root).registry, feed);
 });
 
 test("prebuilt plugins cannot write npm configuration and missing registry uses public npm", () => {

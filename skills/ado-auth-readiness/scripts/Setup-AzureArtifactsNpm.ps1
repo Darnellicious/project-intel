@@ -32,7 +32,16 @@ if ((Get-Item -LiteralPath $configFile).Attributes -band [IO.FileAttributes]::Re
 }
 $registry = $null
 foreach ($line in [IO.File]::ReadAllLines($configFile)) {
-  if ($line -match '^\s*registry\s*=\s*(.*?)\s*$') { $registry = $Matches[1] }
+  if ($line -match '^\s*registry\s*=\s*(.*?)\s*$') {
+    $value = $Matches[1].Trim()
+    if ($value.StartsWith('"') -and $value.EndsWith('"')) {
+      $registry = $value | ConvertFrom-Json
+    } elseif ($value.StartsWith("'") -and $value.EndsWith("'")) {
+      $registry = $value.Substring(1, $value.Length - 2)
+    } else {
+      $registry = [regex]::Replace($value, '(?<!\\)[;#].*$', '').Trim()
+    }
+  }
 }
 if ($registry -cnotmatch '^https://pkgs\.dev\.azure\.com/[^/?#@\s\\]+/(?:[^/?#@\s\\]+/)?_packaging/[^/?#@\s\\]+(?:@[^/?#@\s\\]+)?/npm/registry/?$') {
   throw 'Save a credential-free HTTPS pkgs.dev.azure.com npm registry URL in the source .npmrc first.'
