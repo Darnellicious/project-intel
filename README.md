@@ -139,7 +139,7 @@ Installing this plugin or discovering a server does not prove authentication or 
 access. An SDK-owned session may have a different plugin and MCP configuration; verify
 its connections separately.
 
-GitHub issues and discussions use the bundled read-only `github` connection once
+GitHub issues and discussions use the bundled read-only `project-intel-github` connection once
 `GITHUB_PERSONAL_ACCESS_TOKEN` is set, and fall back to Copilot CLI's built-in GitHub MCP server. Slack is optional and not bundled: it needs your own Slack app and an MCP
 server named `slack` in your Copilot configuration. Both are off until a project turns them on;
 see [optional sources](https://github.com/Darnellicious/project-intel/blob/main/docs/INSTALL.md#optional-github-issues-and-discussions).

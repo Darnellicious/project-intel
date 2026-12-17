@@ -95,13 +95,13 @@ test("standalone CLI arguments are unchanged unless a project turns on GitHub or
   const issues = sourceToolArgs([{ ...base, githubRepos: ["octo/app"], githubIssues: true }]);
   assert.deepEqual(issues.args, []);
   assert.deepEqual(issues.allow, [
-    "github(issue_read)", "github(list_issues)", "github(search_issues)",
+    "project-intel-github(issue_read)", "project-intel-github(list_issues)", "project-intel-github(search_issues)",
     "github-mcp-server(issue_read)", "github-mcp-server(list_issues)", "github-mcp-server(search_issues)",
   ]);
 
   const all = sourceToolArgs([{ ...base, githubRepos: ["octo/app"], githubDiscussions: true, slackChannels: ["#launch"] }]);
   assert.deepEqual(all.args, ["--add-github-mcp-toolset", "discussions"]);
-  assert.ok(all.allow.includes("github(get_discussion_comments)"));
+  assert.ok(all.allow.includes("project-intel-github(get_discussion_comments)"));
   assert.ok(all.allow.includes("github-mcp-server(get_discussion_comments)"));
   assert.ok(all.allow.includes("slack(slack_read_thread)"));
   assert.ok(!all.allow.some((tool) => /send|write|update|create|delete|add_/.test(tool)), "only read tools are approved");

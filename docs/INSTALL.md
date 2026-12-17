@@ -159,20 +159,21 @@ Avoid duplicate server definitions if your host already supplies a connection.
 
 ### Optional: GitHub issues and discussions
 
-The plugin's `.mcp.json` includes a `github` connection to GitHub's hosted MCP server at
+The plugin's `.mcp.json` includes a `project-intel-github` connection to GitHub's hosted MCP server at
 its read-only endpoint (`https://api.githubcopilot.com/mcp/readonly`) with the `issues`
 and `discussions` toolsets. It reads your token from the `GITHUB_PERSONAL_ACCESS_TOKEN`
-environment variable, so no token is stored in the repository.
+environment variable, so no token is stored in the repository. It has its own name, so it
+doesn't replace a `github` server you may already have configured.
 
 1. Create a fine-grained personal access token with read-only **Issues**,
    **Discussions**, and **Metadata** permissions on the repositories you want to read
    (or a classic token with `repo` for private repositories).
 2. Set it as `GITHUB_PERSONAL_ACCESS_TOKEN` in your shell profile or user environment,
-   then restart Copilot CLI. Check the connection with `/mcp show github`.
+   then restart Copilot CLI. Check the connection with `/mcp show project-intel-github`.
 3. Turn the source on per project in **Settings** by listing repositories and ticking
    **Issues**, **Discussions**, or both.
 
-Until the token is set, the `github` connection shows as unavailable; that doesn't affect
+Until the token is set, the `project-intel-github` connection shows as unavailable; that doesn't affect
 projects that leave GitHub off. Refreshes then fall back to Copilot CLI's built-in GitHub
 MCP server (`github-mcp-server`), which signs in with your Copilot account. Its default
 toolsets include issues; for discussions the standalone app adds

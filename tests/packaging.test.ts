@@ -483,14 +483,14 @@ test("packaging rejects credential-bearing MCP settings and unsupported SDK impo
 
 test("packaging keeps the GitHub MCP token in the user's environment and read-only", () => {
   const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
-  const original = structuredClone(config.mcpServers.github);
-  config.mcpServers.github.headers.Authorization = "Bearer synthetic-test-value";
+  const original = structuredClone(config.mcpServers["project-intel-github"]);
+  config.mcpServers["project-intel-github"].headers.Authorization = "Bearer synthetic-test-value";
   write(".mcp.json", JSON.stringify(config));
   assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
-  config.mcpServers.github = { ...original, url: "https://api.githubcopilot.com/mcp/" };
+  config.mcpServers["project-intel-github"] = { ...original, url: "https://api.githubcopilot.com/mcp/" };
   write(".mcp.json", JSON.stringify(config));
   assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
-  config.mcpServers.github = original;
+  config.mcpServers["project-intel-github"] = original;
   write(".mcp.json", JSON.stringify(config));
 });
 

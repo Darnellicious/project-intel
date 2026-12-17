@@ -109,13 +109,13 @@ export function validatePlugin(root) {
     || mcpServers?.ado?.type !== "http" || mcpServers.ado.url !== "https://mcp.dev.azure.com/"
     || mcpServers.ado.headers?.["X-MCP-Toolsets"] !== "wit,repos"
     || mcpServers.ado.headers?.["X-MCP-Readonly"] !== "false"
-    || mcpServers?.github?.type !== "http" || mcpServers.github.url !== "https://api.githubcopilot.com/mcp/readonly"
-    || mcpServers.github.headers?.["X-MCP-Toolsets"] !== "issues,discussions"
+    || mcpServers?.["project-intel-github"]?.type !== "http" || mcpServers["project-intel-github"].url !== "https://api.githubcopilot.com/mcp/readonly"
+    || mcpServers["project-intel-github"].headers?.["X-MCP-Toolsets"] !== "issues,discussions"
     // The token is read from the user's environment; a literal token must never be packaged.
-    || mcpServers.github.headers?.Authorization !== "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
-    || !onlyKeys(mcpServers.github, ["type", "url", "headers"])
-    || !onlyKeys(mcpServers.github.headers, ["X-MCP-Toolsets", "Authorization"])
-    || !onlyKeys(config, ["mcpServers"]) || !onlyKeys(mcpServers, ["workiq", "ado", "github"])
+    || mcpServers["project-intel-github"].headers?.Authorization !== "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+    || !onlyKeys(mcpServers["project-intel-github"], ["type", "url", "headers"])
+    || !onlyKeys(mcpServers["project-intel-github"].headers, ["X-MCP-Toolsets", "Authorization"])
+    || !onlyKeys(config, ["mcpServers"]) || !onlyKeys(mcpServers, ["workiq", "ado", "project-intel-github"])
     || !onlyKeys(mcpServers.workiq, ["type", "url", "oauthClientId", "oauthPublicClient", "auth"])
     || mcpServers.workiq.oauthClientId !== ""
     || mcpServers.workiq.oauthPublicClient !== true

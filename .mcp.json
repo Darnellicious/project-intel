@@ -17,7 +17,7 @@
         "X-MCP-Readonly": "false"
       }
     },
-    "github": {
+    "project-intel-github": {
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/readonly",
       "headers": {

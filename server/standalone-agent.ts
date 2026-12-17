@@ -11,10 +11,10 @@ const SUCCESS = "PROJECT_INTEL_REFRESH_OK";
 
 const BASE_TOOLS = ["read", "write", "workiq(retrieve)", "workiq(ask)", "workiq(list_agents)", "ado(wit_work_item)", "ado(search_workitem)", "ado(wit_query)"];
 /**
- * Read tools of the GitHub MCP server: the plugin's own `github` server from .mcp.json (read-only endpoint,
+ * Read tools of the GitHub MCP server: the plugin's own `project-intel-github` server from .mcp.json (read-only endpoint,
  * token from GITHUB_PERSONAL_ACCESS_TOKEN), with the server built into Copilot CLI as a fallback.
  */
-const GITHUB_SERVERS = ["github", "github-mcp-server"];
+const GITHUB_SERVERS = ["project-intel-github", "github-mcp-server"];
 export const GITHUB_ISSUE_TOOLS = ["issue_read", "list_issues", "search_issues"];
 export const GITHUB_DISCUSSION_TOOLS = ["list_discussions", "get_discussion", "get_discussion_comments", "list_discussion_categories"];
 /** Read tools of Slack's MCP server, which the user adds to Copilot CLI under the name `slack`. */
