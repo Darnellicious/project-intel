@@ -319,8 +319,11 @@ Supported tags are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RC
 GitHub prereleases and are never bumped automatically. Merge through the normal review
 process; automatic publication creates the tag at the verified commit only after the
 build succeeds. Existing complete releases are verified and skipped; incomplete published
-releases fail, while matching drafts can resume. The nightly run is a safety net that
-releases any merged commit a superseded run skipped.
+releases fail, while matching drafts can resume. When merges land faster than a release
+finishes, GitHub may drop a queued run; the next release then includes those changes
+instead of each merge getting its own. A rerun of an older commit never ships as a newer
+patch than code already released. The nightly run retries the latest merge if its
+release failed.
 
 To publish the current version immediately after merging, use:
 

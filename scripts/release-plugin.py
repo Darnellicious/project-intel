@@ -248,12 +248,27 @@ def plan_next_patch(root, base, sha, github):
             verify_published(github, current, tag)
         return plan
     numbers = version_parts(base)[0]
-    released = [
-        version_parts(name[1:])[0][2] for name in tags
-        if version_parts(name[1:])[0][:2] == numbers[:2] and not version_parts(name[1:])[1]
-    ]
+    line = sorted(
+        (name for name in tags
+         if version_parts(name[1:])[0][:2] == numbers[:2] and not version_parts(name[1:])[1]),
+        key=version_key,
+    )
+    if line and not is_ancestor(root, tags[line[-1]], sha):
+        # A rerun of an older commit must not ship as a newer patch than code already released.
+        print("Commit does not contain the latest release " + line[-1] + "; skipping automatic patch.")
+        return {"tag": line[-1], "sha": tags[line[-1]], "needs_release": False}
+    released = [version_parts(name[1:])[0][2] for name in line]
     tag = "v{}.{}.{}".format(numbers[0], numbers[1], max([numbers[2], *released]) + 1)
     return {"tag": tag, "sha": sha, "needs_release": True}
+
+
+def is_ancestor(root, ancestor, commit):
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, commit], cwd=root, capture_output=True, text=True,
+    )
+    if result.returncode not in (0, 1):
+        raise ValueError("Cannot compare " + commit + " with release commit " + ancestor + ".")
+    return result.returncode == 0
 
 
 def plan_release(root, event, github, tag=None):
@@ -276,8 +291,8 @@ def plan_release(root, event, github, tag=None):
     if current is None or current["draft"] or explicit_tag:
         plan["needs_release"] = True
         return plan
-    verify_published(github, current, tag)
     if tagged == sha:
+        verify_published(github, current, tag)
         return plan
     # Every merge to the default branch is released: take the next patch version.
     return plan_next_patch(root, base, sha, github)
