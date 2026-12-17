@@ -216,7 +216,15 @@ branch protection itself.
 
 ## Versioning and release triggers
 
-`package.json` is the version authority. Align these values:
+Every push to `main` is released automatically, and nobody bumps a version by hand for a
+patch. `package.json` sets the release line: when its version has no published release
+yet, that exact version is released; otherwise the workflow takes the next patch after
+the highest tag on that line and writes it into the version files inside the CI checkout
+only. Nothing is committed back to `main`. A commit that doesn't contain the latest
+published stable release, on any line, is never released, so reruns of older runs can't
+ship older code.
+
+To start a new minor or major line, align these values:
 
 - `package.json` -> `version`.
 - `package-lock.json` -> top-level `version` and `packages[""].version`.
@@ -228,9 +236,9 @@ RC versions are published as prereleases.
 
 | Trigger | Release eligibility |
 | --- | --- |
-| Push to `main` changing `package.json` | Current version with patch component zero |
-| Daily schedule, 22:00 UTC | Current version, including patches |
-| Manual workflow on default branch | Current version, including patches |
+| Push to `main` | `package.json` version if unreleased, otherwise the next patch on its line |
+| Daily schedule, 22:00 UTC | Same as a push, for the latest `main`; retries a failed release |
+| Manual workflow on default branch | Same as a push, for the latest `main` |
 | Pushed `v*` tag | Explicit tagged version, subject to strict metadata and ancestry validation |
 | PR event | Never publishes |
 
@@ -246,7 +254,7 @@ Conflicting metadata or published assets fail rather than being replaced.
 Explicit tag events require the remote tag to still exist and resolve to the checked-out
 event commit; only automatic/manual version planning can select an existing tagged commit.
 
-To request the current version after merging:
+To retry the release of the latest `main` right away:
 
 ```powershell
 gh workflow run release.yml --repo Darnellicious/project-intel --ref main

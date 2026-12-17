@@ -291,11 +291,10 @@ validation uses it to verify all client chunks.
 
 ## Versioned GitHub releases
 
-The **Release plugin** workflow uses version-based automatic releases: a change to
-`package.json` on `main` releases an untagged minor/major version (patch component zero).
-The daily run at 22:00 UTC and manual **Run workflow** runs also release patch versions.
-Manual runs must target the default branch. Pushed `v*` tags remain supported for explicit
-releases, including release candidates. PR events never publish.
+The **Release plugin** workflow releases every push to `main`. The daily run at 22:00 UTC
+and manual **Run workflow** runs plan the latest `main` the same way, so they retry a
+release that failed. Manual runs must target the default branch. Pushed `v*` tags remain
+supported for explicit releases, including release candidates. PR events never publish.
 
 It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
 and `npm run package`. Only its publication job has `contents: write`; that job does not
@@ -325,7 +324,7 @@ instead of each merge getting its own. A rerun of an older commit never ships as
 patch than code already released. The nightly run retries the latest merge if its
 release failed.
 
-To publish the current version immediately after merging, use:
+To retry the release of the latest `main` right away, use:
 
 ```powershell
 gh workflow run release.yml --repo Darnellicious/project-intel --ref main
