@@ -1,0 +1,85 @@
+{
+  "name": "@microsoft/artifacts-npm-credprovider",
+  "version": "1.2.1",
+  "description": "The artifacts-npm-credprovider package can automatically fetch credential tokens and update a user's .npmrc file for authenticating to Azure Artifacts package feeds.",
+  "homepage": "https://github.com/microsoft/artifacts-credprovider",
+  "bugs": {
+    "url": "https://github.com/microsoft/artifacts-credprovider/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/microsoft/artifacts-credprovider.git"
+  },
+  "author": "Microsoft Corporation",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "typings": "./lib/index.d.ts",
+  "bin": {
+    "artifacts-npm-credprovider": "./bin/index.js"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/artifacts-npm-credprovider.cjs",
+    "dist/resources",
+    "lib/**/*.d.ts",
+    "bin",
+    "static",
+    "LICENSE.txt",
+    "README.md"
+  ],
+  "dependencies": {
+    "@microsoft/artifacts-credprovider-wrapper": "^1.1.7"
+  },
+  "peerDependencies": {
+    "@microsoft/artifacts-credprovider": "2.0.5"
+  },
+  "peerDependenciesMeta": {
+    "@microsoft/artifacts-credprovider": {
+      "optional": true
+    }
+  },
+  "optionalDependencies": {
+    "@microsoft/artifacts-credprovider-linux-arm64": "2.0.5",
+    "@microsoft/artifacts-credprovider-linux-x64": "2.0.5",
+    "@microsoft/artifacts-credprovider-osx-arm64": "2.0.5",
+    "@microsoft/artifacts-credprovider-osx-x64": "2.0.5",
+    "@microsoft/artifacts-credprovider-win-arm64": "2.0.5",
+    "@microsoft/artifacts-credprovider-win-x64": "2.0.5",
+    "@microsoft/artifacts-credprovider-win-x86": "2.0.5"
+  },
+  "devDependencies": {
+    "@npmcli/config": "^10.0.0",
+    "@types/js-yaml": "4.0.9",
+    "@types/node": "^20.5.9",
+    "@types/npmcli__config": "^6.0.0",
+    "@types/yargs": "^17.0.32",
+    "esbuild": "^0.25.2",
+    "eslint": "^8.30.0",
+    "execa": "^7.2.0",
+    "js-yaml": "^4.1.0",
+    "prettier": "^3.2.5",
+    "rimraf": "^5.0.1",
+    "tslib": "^2.2.0",
+    "typescript": "^5.2.2",
+    "vite": "^6.2.5",
+    "vitest": "^3.0.5",
+    "workspace-tools": "^0.26.3",
+    "yargs": "^17.7.2"
+  },
+  "scripts": {
+    "build": "tsc",
+    "bundle": "npm run bundleBin && npm run bundleIndex && npm run bundleResources",
+    "bundleResources": "esbuild ./src/resources/**/*.json --loader:.json=copy --outdir=dist/resources",
+    "bundleBin": "esbuild --sourcemap=external --bundle --minify --external:@microsoft --platform=node --define:import.meta.url=__filename src/cli.ts --outfile=dist/artifacts-npm-credprovider.cjs",
+    "bundleIndex": "esbuild --sourcemap=external --bundle --minify --external:@microsoft --platform=node --format=esm src/index.ts --outfile=dist/index.js",
+    "bundleDev": "npm run bundleBinDev && npm run bundleIndexDev && npm run bundleResources",
+    "bundleBinDev": "esbuild --bundle --external:@microsoft --platform=node --define:import.meta.url=__filename src/cli.ts --outfile=dist/artifacts-npm-credprovider.cjs",
+    "bundleIndexDev": "esbuild --bundle --external:@microsoft --platform=node --format=esm src/index.ts --outfile=dist/index.js",
+    "checkResourceStrings": "node ./scripts/check-loc-strings.js ./src/resources/en-US/resources.json",
+    "lint": "prettier --check src/**/*.ts tests/**/*.ts",
+    "pack": "npm pack",
+    "performance-test": "node lib/tests/performance.test.js",
+    "test": "vitest run tests"
+  }
+}

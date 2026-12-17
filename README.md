@@ -108,6 +108,7 @@ Intel's separately stored data. Back up that data independently before any upgra
 | --- | --- | --- |
 | `project-intel-refresh-v2` skill | Included | Included |
 | `ado-auth-readiness` skill | Included | Included |
+| Microsoft npm credential provider and setup script | Platform-specific Windows x64 / glibc Linux x64 or ARM64 bundle; explicit sign-in | Platform-specific Windows x64 / glibc Linux x64 or ARM64 bundle; explicit sign-in |
 | Interactive Project Intel canvas | Requires a canvas-capable Copilot host | Not supported |
 
 The same interactive UI can also run as a **standalone local browser app** backed by Copilot CLI; it does not require an open Copilot app conversation.
@@ -171,7 +172,9 @@ at its root.
 
 ## Build and package
 
-Install Node.js 22.18 or later and npm. Python 3 is needed for snapshot validation and the skill tests. From the repository root:
+Install Node.js 22.18 or later and npm. Python 3 is needed for snapshot validation and the skill tests.
+Git and Bash on `PATH` are required for release workflow regression tests (on Windows,
+install Git for Windows and add `C:\Program Files\Git\bin` to `PATH`). From the repository root:
 
 ```powershell
 npm ci
@@ -183,16 +186,40 @@ npm test
 
 Dependencies resolve through the public npm registry configured in `.npmrc`. The
 lockfile uses public registry URLs and does not require a company package feed.
+For an optional Azure Artifacts proxy, use the source app's **Settings > Package
+registry (optional)** section after initial setup; see the
+[configuration guide](docs/USER-GUIDE.md#configure-a-package-registry-source-checkout-only).
+The `ado-auth-readiness` skill includes
+`skills\ado-auth-readiness\scripts\Setup-AzureArtifactsNpm.ps1` in every plugin
+package. It uses the bundled Microsoft `artifacts-npm-credprovider` **1.2.1** and self-contained
+target-specific native provider **2.0.5**. Windows uses the PowerShell helper; Linux
+uses `skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs` with
+`--project-root` and optional `--check-only`. Separate bundles support Windows x64
+and glibc Linux x64/ARM64. Linux requires native MSAL libraries and a working keyring;
+Alpine/musl needs Microsoft's separately managed portable provider and .NET 8.
+Provider licenses and third-party notices are
+preserved. Credentials are never bundled, and plugin installation never starts sign-in.
 
 The build produces `extension.mjs` and `dist/` at the repository root; both are generated locally and excluded from Git. `npm run dev` watches and rebuilds the client; it is not an HTTP dev server. Rebuild the server with `npm run build` after server changes.
 
 Create a distributable plugin directory with:
 
 ```powershell
+$env:PROJECT_INTEL_NPM_PROVIDER_ROOT = 'C:\Tools\node_modules\@microsoft\artifacts-npm-credprovider'
+$env:PROJECT_INTEL_NPM_PROVIDER_PLATFORM = 'win32-x64'
 npm run package
 ```
 
-This rebuilds the canvas and creates `.output\project-intel`, replacing the previous generated package. The output contains the plugin manifest, metadata, skills, built canvas, playbook, README, and license:
+The explicit build input must be an approved installed copy of the versions above
+with its matching native dependency resolvable. The target defaults to the build
+host's Node.js platform/architecture; supported values are `win32-x64`, `linux-x64`,
+and `linux-arm64`. Packaging
+never downloads a provider or falls back to another global installation. Hosted CI
+explicitly stages the pinned npm/native packages from Microsoft's public Azure
+Artifacts feed into a temporary build-input directory with install scripts disabled.
+Missing input fails packaging rather than publishing an incomplete plugin.
+
+This rebuilds the canvas and creates `.output\project-intel`, replacing the previous generated package. The output contains the plugin manifest, metadata, skills, bundled provider, built canvas, playbook, README, and license:
 
 ```text
 .output/project-intel/
@@ -204,6 +231,11 @@ This rebuilds the canvas and creates `.output\project-intel`, replacing the prev
     extension.mjs
     dist/
     REFRESH.md
+  providers/azure-artifacts/
+    artifacts-npm-credprovider.cmd
+    manifest.json
+    npm/
+    runtime/
 ```
 
 Do not commit generated runtime files to the source branch. After a stable release,
@@ -259,26 +291,40 @@ validation uses it to verify all client chunks.
 
 ## Versioned GitHub releases
 
-The **Release plugin** workflow uses version-based automatic releases: a change to
-`package.json` on `main` releases an untagged minor/major version (patch component zero).
-The daily run at 22:00 UTC and manual **Run workflow** runs also release patch versions.
-Manual runs must target the default branch. Pushed `v*` tags remain supported for explicit
-releases, including release candidates. PR events never publish.
+The **Release plugin** workflow releases every push to `main`. The daily run at 22:00 UTC
+and manual **Run workflow** runs plan the latest `main` the same way, so they retry a
+release that failed. Manual runs must target the default branch. Pushed `v*` tags remain
+supported for explicit releases, including release candidates. PR events never publish.
 
 It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
 and `npm run package`. Only its publication job has `contents: write`; that job does not
 install dependencies or rebuild. npm remains private; no npm or marketplace publication
 is performed.
 
-`package.json` is the version authority. Update its `version`, both the top-level and
-`packages[""]` versions in `package-lock.json`, and `plugin/.claude-plugin/plugin.json`
-to the same value. Preserve the existing `plugin/agency.json` identity. Supported tags
-are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RCs become GitHub prereleases.
-Merge through the normal review process; automatic publication creates the tag at the
-verified commit only after the build succeeds. Existing complete releases are verified
-and skipped; incomplete published releases fail, while matching drafts can resume.
+Every merge to `main` publishes a release; nobody needs to bump a version or install a
+hook. `package.json` sets the release line. When its version has no published release yet
+(for example after a manual bump to `0.3.0`), that exact version is released. Otherwise the
+workflow takes the next patch after the highest published tag on that line (`0.2.1`,
+`0.2.2`, ...) and writes it into `package.json`, both `package-lock.json` versions, and
+`plugin/.claude-plugin/plugin.json` inside the CI checkout only, so the released archive
+always names its own version. Nothing is committed back to `main`, so the repository's
+`package.json` shows the release line rather than the latest patch; the latest release
+on GitHub is the live version.
 
-To publish the current version immediately after merging, use:
+To start a new minor or major line, set the same value in `package.json`, both the
+top-level and `packages[""]` versions in `package-lock.json`, and
+`plugin/.claude-plugin/plugin.json`. Preserve the existing `plugin/agency.json` identity.
+Supported tags are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RCs become
+GitHub prereleases and are never bumped automatically. Merge through the normal review
+process; automatic publication creates the tag at the verified commit only after the
+build succeeds. Existing complete releases are verified and skipped; incomplete published
+releases fail, while matching drafts can resume. When merges land faster than a release
+finishes, GitHub may drop a queued run; the next release then includes those changes
+instead of each merge getting its own. A rerun of an older commit never ships as a newer
+patch than code already released. The nightly run retries the latest merge if its
+release failed.
+
+To retry the release of the latest `main` right away, use:
 
 ```powershell
 gh workflow run release.yml --repo Darnellicious/project-intel --ref main
@@ -294,13 +340,13 @@ git push origin refs/tags/v0.2.0-rc.1
 
 Replace the example version and commit placeholder. The workflow checks out the exact tagged commit, checks metadata agreement, and rejects tags outside the current default branch's history. Lightweight and annotated tags are supported. Reachability is not proof of review: maintainers must configure default-branch protection to enforce the required approvals/checks. The workflow rechecks tag identity and default-branch ancestry immediately before publication.
 
-Each release contains `project-intel-v<version>.tar.gz` and `project-intel-v<version>.tar.gz.sha256`. The archive contains a single `project-intel/` plugin root, including its hidden manifest/MCP files, Agency metadata, companion skills, built canvas/runtime, refresh playbook, README, and license. Release validation rejects missing, unexpected, unsafe, or excluded contents, including links, app sources, tests, caches, dependencies, and local data; intentional skill Python scripts remain included. It verifies staged file bytes and the archive checksum before upload, then downloads and compares both uploaded assets before making the draft public.
+Each release contains `project-intel-v<version>-<platform>.tar.gz` and its `.sha256` for `win32-x64`, `linux-x64`, and `linux-arm64`. Choose the bundle matching Node.js; Linux requires glibc. Each archive contains one `project-intel/` plugin root, including manifests, skills, built runtime, provider, licenses, and notices. Release validation rejects missing, unexpected, unsafe, or excluded contents and preserves Linux executable permissions. All six uploaded assets are verified before publication. The existing marketplace branch uses the Windows x64 payload; Linux users install the matching archive.
 
 Download a release's two assets and verify them before extracting. For the example RC:
 
 ```powershell
-gh release download v0.2.0-rc.1 --repo Darnellicious/project-intel --pattern 'project-intel-v0.2.0-rc.1.tar.gz*'
-$archive = 'project-intel-v0.2.0-rc.1.tar.gz'
+gh release download v0.2.0-rc.1 --repo Darnellicious/project-intel --pattern 'project-intel-v0.2.0-rc.1-win32-x64.tar.gz*'
+$archive = 'project-intel-v0.2.0-rc.1-win32-x64.tar.gz'
 $expected = (Get-Content "$archive.sha256").Split(' ')[0]
 if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
     throw 'Release checksum mismatch'
@@ -319,7 +365,7 @@ Publication starts as a draft with generated GitHub release notes. Upload or ver
 
 Archive timestamps, ownership, and permissions are normalized to reduce rebuild differences, but changed toolchains/dependency resolution can still change binaries. If a draft contains different or unexpected assets, inspect the failed run and draft first. A maintainer may explicitly delete that **unpublished draft** in GitHub and rerun the original tag's workflow after resolving the cause. Never move an existing release tag or replace published binaries; publish a new version for corrections. A failed build before draft creation creates no release. API/authentication failures are errors, not evidence that a release is absent.
 
-After the first publication, inspect the successful Actions run, download both assets,
+After the first publication, inspect the successful Actions run, download the matching platform archive and checksum,
 verify the checksum, and check/load the extracted plugin using the commands above.
 An RC can be used to rehearse publication. Local tests do not exercise real GitHub
 publication, hosted-runner behavior, host invocation, or live MCP access.

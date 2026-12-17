@@ -10,7 +10,10 @@ description: Orchestrate reliable Project Intel refreshes using the installed pl
 Resolve this skill's directory from the host's loaded skill metadata. In a packaged plugin,
 the plugin root is two directories above it; the playbook is
 `../../extensions/project-intel/REFRESH.md` relative to this skill. In a source checkout,
-use `../../REFRESH.md`. Read that playbook and the data directory's `intel-config.json`
+use `../../REFRESH.md`. If the refresh prompt specifies a configured playbook path,
+use that file instead. Honor its explicit snapshot and digest paths, which can be in a
+separate history directory; configuration and `state.json` stay in the data directory.
+Do not modify server-owned `runs/` records. Read the playbook and the data directory's `intel-config.json`
 before executing. No Agency catalog or development checkout is required. Do not hardcode
 installation paths, copy the playbook, or recursively invoke this wrapper.
 

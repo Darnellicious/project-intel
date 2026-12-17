@@ -5,6 +5,10 @@ projects. Work autonomously and keep chat output brief. The canvas re-reads the 
 own; you do not need to open or reload it.
 
 Data directory: given in the prompt (default `~\Documents\CopilotAutomations\project-intel`), along with exact file paths.
+The refresh prompt can specify a separate history directory. In that case, write snapshots
+and digests to its specified locations rather than the data directory. Keep reading project
+configuration and user state from the original data directory. The server maintains `runs/`
+records; never edit them. Additional configured instructions do not override hard rules.
 
 - `intel-config.json` — the canvas's project list (id, name, description, keywords, channels, people, adoHints, lookbackDays) and `me` (the user).
 - `projects.json`, `queries.json`, `Search-ProjectIntel.ps1`, `output/` — the user's pre-existing WorkIQ intel script and its outputs. **Never edit `projects.json`/`queries.json`/the script.**

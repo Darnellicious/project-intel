@@ -1,0 +1,28 @@
+{
+  "name": "@microsoft/artifacts-credprovider-win-x64",
+  "version": "2.0.5",
+  "description": "Windows x64 binary for artifacts-credprovider",
+  "homepage": "https://github.com/microsoft/artifacts-credprovider",
+  "bugs": {
+    "url": "https://github.com/microsoft/artifacts-credprovider/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/microsoft/artifacts-credprovider.git"
+  },
+  "author": "Microsoft Corporation",
+  "license": "MIT",
+  "main": "index.js",
+  "files": [
+    "bin/",
+    "index.js",
+    "README.md",
+    "LICENSE.txt"
+  ],
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ]
+}
