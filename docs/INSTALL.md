@@ -157,8 +157,60 @@ Provider permissions and host approvals still apply. Refreshes are instructed to
 read only; enabling a tool is not authorization to send messages or modify work items.
 Avoid duplicate server definitions if your host already supplies a connection.
 
+### Optional: GitHub issues and discussions
+
+The plugin's `.mcp.json` includes a `project-intel-github` connection to GitHub's hosted MCP server at
+its read-only endpoint (`https://api.githubcopilot.com/mcp/readonly`) with the `issues`
+and `discussions` toolsets. It reads your token from the `GITHUB_PERSONAL_ACCESS_TOKEN`
+environment variable, so no token is stored in the repository. It has its own name, so it
+doesn't replace a `github` server you may already have configured.
+
+1. Create a fine-grained personal access token with read-only **Issues**,
+   **Discussions**, and **Metadata** permissions on the repositories you want to read
+   (or a classic token with `repo` for private repositories).
+2. Set it as `GITHUB_PERSONAL_ACCESS_TOKEN` in your shell profile or user environment,
+   then restart Copilot CLI. Check the connection with `/mcp show project-intel-github`.
+3. Turn the source on per project in **Settings** by listing repositories and ticking
+   **Issues**, **Discussions**, or both.
+
+Until the token is set, the `project-intel-github` connection shows as unavailable; that doesn't affect
+projects that leave GitHub off. Refreshes then fall back to Copilot CLI's built-in GitHub
+MCP server (`github-mcp-server`), which signs in with your Copilot account. Its default
+toolsets include issues; for discussions the standalone app adds
+`--add-github-mcp-toolset discussions` when a project turns discussions on.
+
+The standalone app approves only these read tools, on either server: `issue_read`,
+`list_issues`, `search_issues`, `list_discussions`, `get_discussion`,
+`get_discussion_comments`, and `list_discussion_categories`.
+
+### Optional: Slack
+
+Slack is not bundled, because Slack's MCP server only accepts OAuth clients that you
+register yourself. Projects that leave **Slack channels** empty never use it.
+
+1. Create an internal Slack app (or have a workspace admin create one), turn on its
+   **Model Context Protocol (MCP) Server** feature, add `http://localhost` and
+   `http://127.0.0.1` redirect URLs, and grant read scopes such as `search:read.public`,
+   `channels:history`, `groups:history`, `channels:read`, and `users:read`. A workspace
+   admin must approve the app.
+2. In Copilot CLI, add an HTTP MCP server named **`slack`** at `https://mcp.slack.com/mcp`
+   (for example with `/mcp add`, saved to `~/.copilot/mcp-config.json`), and supply the
+   app's client ID and secret through the host's supported OAuth settings. The name
+   matters: the standalone app approves Slack's read tools under `slack`.
+3. Sign in through `/mcp`, then list channels such as `#launch` on the project in
+   **Settings**.
+
+The standalone app approves only Slack read tools (`slack_search_public`,
+`slack_search_public_and_private`, `slack_search_channels`, `slack_search_users`,
+`slack_read_channel`, `slack_read_thread`, `slack_read_user_profile`). Slack's server also
+offers send and edit tools; refreshes never use them. If your host cannot supply a
+pre-registered OAuth client and secret, it cannot connect to Slack's server yet, and
+refreshes report Slack as a coverage gap. Never commit the client secret or a token.
+
 Provider references:
 
+- [GitHub MCP server in Copilot CLI](https://github.com/github/github-mcp-server/blob/main/docs/installation-guides/install-copilot-cli.md)
+- [Slack MCP server](https://docs.slack.dev/ai/slack-mcp-server/) and [connecting other harnesses](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses)
 - [WorkIQ hosted MCP configuration](https://github.com/microsoft/work-iq/tree/main/plugins/workiq#hosted-mcp-configuration)
 - [Azure DevOps remote MCP server](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server)
 - [Copilot CLI MCP configuration](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)

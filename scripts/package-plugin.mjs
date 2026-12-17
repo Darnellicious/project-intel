@@ -109,14 +109,20 @@ export function validatePlugin(root) {
     || mcpServers?.ado?.type !== "http" || mcpServers.ado.url !== "https://mcp.dev.azure.com/"
     || mcpServers.ado.headers?.["X-MCP-Toolsets"] !== "wit,repos"
     || mcpServers.ado.headers?.["X-MCP-Readonly"] !== "false"
-    || !onlyKeys(config, ["mcpServers"]) || !onlyKeys(mcpServers, ["workiq", "ado"])
+    || mcpServers?.["project-intel-github"]?.type !== "http" || mcpServers["project-intel-github"].url !== "https://api.githubcopilot.com/mcp/readonly"
+    || mcpServers["project-intel-github"].headers?.["X-MCP-Toolsets"] !== "issues,discussions"
+    // The token is read from the user's environment; a literal token must never be packaged.
+    || mcpServers["project-intel-github"].headers?.Authorization !== "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+    || !onlyKeys(mcpServers["project-intel-github"], ["type", "url", "headers"])
+    || !onlyKeys(mcpServers["project-intel-github"].headers, ["X-MCP-Toolsets", "Authorization"])
+    || !onlyKeys(config, ["mcpServers"]) || !onlyKeys(mcpServers, ["workiq", "ado", "project-intel-github"])
     || !onlyKeys(mcpServers.workiq, ["type", "url", "oauthClientId", "oauthPublicClient", "auth"])
     || mcpServers.workiq.oauthClientId !== ""
     || mcpServers.workiq.oauthPublicClient !== true
     || !onlyKeys(mcpServers.workiq.auth, ["redirectPort"]) || mcpServers.workiq.auth.redirectPort !== 12798
     || !onlyKeys(mcpServers.ado, ["type", "url", "headers"])
     || !onlyKeys(mcpServers.ado.headers, ["X-MCP-Toolsets", "X-MCP-Readonly"])) {
-    throw new Error("Invalid hosted WorkIQ or ADO MCP configuration.");
+    throw new Error("Invalid hosted WorkIQ, ADO, or GitHub MCP configuration.");
   }
   const extension = readFileSync(path.join(root, runtime, "extension.mjs"), "utf8");
   if (!/from\s+["']@microsoft\/copilot-sdk\/extension["']/.test(extension)) {

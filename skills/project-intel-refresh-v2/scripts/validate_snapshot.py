@@ -89,7 +89,7 @@ def validate(data, project, previous=None):
     ids_for("backlog")
     for source in lists["sources"]:
         nonempty(source, "title", "Source")
-        if source.get("type") not in ("email", "chat", "channel", "meeting", "document", "workitem", "other"):
+        if source.get("type") not in ("email", "chat", "channel", "meeting", "document", "workitem", "issue", "discussion", "other"):
             errors.append("Invalid source type")
         date_field(source, "date", "Source")
         url = source.get("url")

@@ -5,7 +5,7 @@ export type Priority = "P0" | "P1" | "P2";
 export type ItemKind = "action" | "decision" | "risk" | "question" | "milestone" | "update";
 export type ItemStatus = "open" | "in-progress" | "blocked" | "done";
 export type Health = "green" | "yellow" | "red" | "unknown";
-export type SourceType = "email" | "chat" | "channel" | "meeting" | "document" | "workitem" | "other";
+export type SourceType = "email" | "chat" | "channel" | "meeting" | "document" | "workitem" | "issue" | "discussion" | "other";
 export type UserState = "pinned" | "snoozed" | "done" | "dismissed";
 
 export interface Project {
@@ -16,6 +16,14 @@ export interface Project {
   channels: string[];
   people?: string[];
   adoHints?: string;
+  /** Slack channel names (for example `#launch`) searched like Teams channels. Empty means Slack is not used. */
+  slackChannels?: string[];
+  /** GitHub repositories as `owner/name`. Used only when githubIssues or githubDiscussions is on. */
+  githubRepos?: string[];
+  /** Look through GitHub issues in githubRepos. Off by default. */
+  githubIssues?: boolean;
+  /** Look through GitHub Discussions in githubRepos. Off by default. */
+  githubDiscussions?: boolean;
   lookbackDays?: number;
   color?: string;
   active: boolean;
