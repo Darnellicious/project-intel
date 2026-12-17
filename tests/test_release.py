@@ -399,13 +399,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(plan, {"tag": "v1.2.2", "sha": SHA, "needs_release": True})
 
     def test_newer_release_missing_ignores_drafts_prereleases_and_the_tag_itself(self):
-        releases = [
-            {"tag_name": "v1.2.0", "draft": False, "prerelease": False},
-            {"tag_name": "v1.4.0", "draft": True, "prerelease": False},
-            {"tag_name": "v1.5.0-rc.1", "draft": False, "prerelease": True},
-            {"tag_name": "v1.3.0", "draft": False, "prerelease": False},
-        ]
         tags = {"v1.2.0": "c" * 40, "v1.3.0": "e" * 40, "v1.4.0": "f" * 40, "v1.5.0-rc.1": "9" * 40}
+        releases = [
+            {"tag_name": name, "target_commitish": tags[name], "draft": name == "v1.4.0",
+             "prerelease": "-rc." in name}
+            for name in ["v1.2.0", "v1.4.0", "v1.5.0-rc.1", "v1.3.0"]
+        ]
         with patch.object(self.github, "pages", return_value=releases), \
                 patch.object(release, "is_ancestor", return_value=False) as contains:
             self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA), "v1.3.0")
@@ -418,6 +417,22 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(self.github, "pages", return_value=releases), \
                 patch.object(release, "is_ancestor", return_value=True):
             self.assertIsNone(release.newer_release_missing(self.root, self.github, tags, SHA))
+            # A published release whose tag was moved stops releases instead of trusting the tag.
+            with self.assertRaisesRegex(ValueError, "no longer matches"):
+                release.newer_release_missing(self.root, self.github, {**tags, "v1.3.0": "d" * 40}, SHA)
+
+    def test_explicit_stable_tags_without_every_published_release_fail(self):
+        self.set_source_version("1.3.0")
+        published = {"id": 1, "tag_name": "v1.2.5", "target_commitish": "c" * 40,
+                     "draft": False, "prerelease": False}
+        pages = lambda endpoint: [dict(published)] if endpoint.startswith("/releases?") else []
+        with patch.object(release, "run", return_value=SHA), \
+                patch.object(release, "remote_tag_commit", return_value=SHA), \
+                patch.object(release, "remote_tags", return_value={"v1.2.5": "c" * 40, "v1.3.0": SHA}), \
+                patch.object(release, "is_ancestor", return_value=False), \
+                patch.object(self.github, "pages", side_effect=pages):
+            with self.assertRaisesRegex(ValueError, "does not contain the published release v1.2.5"):
+                release.plan_release(self.root, "push", self.github, "v1.3.0")
 
     def test_release_candidate_sources_are_not_bumped_automatically(self):
         self.set_source_version("1.3.0-rc.1")

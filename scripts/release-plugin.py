@@ -271,9 +271,12 @@ def plan_next_patch(root, base, sha, github):
 def newer_release_missing(root, github, tags, sha, tag=None):
     """Return the highest published stable release, on any line, whose commit sha doesn't contain."""
     published = {
-        r["tag_name"] for r in github.pages("/releases?per_page=100")
+        r["tag_name"]: r["target_commitish"] for r in github.pages("/releases?per_page=100")
         if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag and r["tag_name"] in tags
     }
+    for name, target in published.items():
+        if target != tags[name]:
+            raise ValueError("Published release " + name + " no longer matches its tag; maintainer recovery is required.")
     # Explicit tags can publish a lower version on a newer commit, so every release is checked.
     for name in sorted(published, key=version_key, reverse=True):
         if not is_ancestor(root, tags[name], sha):
@@ -322,8 +325,10 @@ def plan_release(root, event, github, tag=None):
         if not missing:
             plan["needs_release"] = True
             return plan
+        if explicit_tag:
+            raise ValueError("Tagged commit does not contain the published release " + missing + ".")
         print("Tagged commit does not contain the published release " + missing + "; not resuming " + tag + ".")
-        if explicit_tag or tagged == sha:
+        if tagged == sha:
             return plan
         # A stale unfinished release doesn't block newer merges: release them as the next patch.
         return plan_next_patch(root, base, sha, github)
