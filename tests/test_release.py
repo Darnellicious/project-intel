@@ -304,7 +304,9 @@ class ReleaseTests(unittest.TestCase):
     def plan_with_releases(self, releases, tags, head=SHA, base_tagged="c" * 40, contains_latest=True):
         pages = lambda endpoint: copy.deepcopy(releases) if endpoint.startswith("/releases?") else []
         with patch.object(release, "run", return_value=head), \
-                patch.object(release, "is_ancestor", return_value=contains_latest), \
+                patch.object(release, "is_ancestor", **(
+                    {"side_effect": contains_latest} if callable(contains_latest)
+                    else {"return_value": contains_latest})), \
                 patch.object(release, "remote_tag_commit", return_value=base_tagged), \
                 patch.object(release, "remote_tags", return_value=tags), \
                 patch.object(release, "published_files") as verified, \
@@ -350,10 +352,46 @@ class ReleaseTests(unittest.TestCase):
         self.set_source_version("1.2.0")
         published = {"id": 1, "tag_name": "v1.2.0", "target_commitish": "c" * 40,
                      "draft": False, "prerelease": False}
-        tags = {"v1.2.0": "c" * 40, "v1.2.1": "d" * 40}
-        plan, _ = self.plan_with_releases([published], tags, contains_latest=False)
-        self.assertEqual(plan, {"tag": "v1.2.1", "sha": "d" * 40, "needs_release": False})
+        newer_line = {"id": 3, "tag_name": "v1.3.0", "target_commitish": "e" * 40,
+                      "draft": False, "prerelease": False}
+        tags = {"v1.2.0": "c" * 40, "v1.2.1": "d" * 40, "v1.3.0": "e" * 40}
+        contains = lambda root, ancestor, commit: ancestor != "e" * 40
+        # A later minor line already published from newer code wins over a rerun on 1.2.
+        plan, _ = self.plan_with_releases([published, newer_line], tags, contains_latest=contains)
+        self.assertEqual(plan, {"tag": "v1.3.0", "sha": "e" * 40, "needs_release": False})
+        # The same guard stops an unfinished draft at an older commit from being resumed.
+        draft = {"id": 4, "tag_name": "v1.2.4", "target_commitish": SHA, "draft": True, "prerelease": False}
+        plan, _ = self.plan_with_releases([published, newer_line, draft], {**tags, "v1.2.4": SHA},
+                                          contains_latest=contains)
+        self.assertFalse(plan["needs_release"])
         self.assertEqual(self.github.writes, [])
+
+    def test_unpublished_tags_reserve_numbers_without_blocking_releases(self):
+        self.set_source_version("1.2.0")
+        published = {"id": 1, "tag_name": "v1.2.0", "target_commitish": "c" * 40,
+                     "draft": False, "prerelease": False}
+        # v1.2.1 points outside main and was never published.
+        tags = {"v1.2.0": "c" * 40, "v1.2.1": "d" * 40}
+        contains = lambda root, ancestor, commit: ancestor == "c" * 40
+        plan, _ = self.plan_with_releases([published], tags, contains_latest=contains)
+        self.assertEqual(plan, {"tag": "v1.2.2", "sha": SHA, "needs_release": True})
+
+    def test_newer_release_missing_ignores_drafts_prereleases_and_the_tag_itself(self):
+        releases = [
+            {"tag_name": "v1.2.0", "draft": False, "prerelease": False},
+            {"tag_name": "v1.4.0", "draft": True, "prerelease": False},
+            {"tag_name": "v1.5.0-rc.1", "draft": False, "prerelease": True},
+            {"tag_name": "v1.3.0", "draft": False, "prerelease": False},
+        ]
+        tags = {"v1.2.0": "c" * 40, "v1.3.0": "e" * 40, "v1.4.0": "f" * 40, "v1.5.0-rc.1": "9" * 40}
+        with patch.object(self.github, "pages", return_value=releases), \
+                patch.object(release, "is_ancestor", return_value=False) as contains:
+            self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA), "v1.3.0")
+            contains.assert_called_once_with(self.root, "e" * 40, SHA)
+            self.assertEqual(release.newer_release_missing(self.root, self.github, tags, SHA, "v1.3.0"), "v1.2.0")
+        with patch.object(self.github, "pages", return_value=releases), \
+                patch.object(release, "is_ancestor", return_value=True):
+            self.assertIsNone(release.newer_release_missing(self.root, self.github, tags, SHA))
 
     def test_release_candidate_sources_are_not_bumped_automatically(self):
         self.set_source_version("1.3.0-rc.1")

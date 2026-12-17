@@ -242,10 +242,14 @@ def plan_next_patch(root, base, sha, github):
         check_stampable(base, version_for(tag))
         plan = {"tag": tag, "sha": sha, "needs_release": False}
         current = existing_release(github, tag, sha)
-        if current is None or current["draft"]:
-            plan["needs_release"] = True
-        else:
+        if current is not None and not current["draft"]:
             verify_published(github, current, tag)
+            return plan
+        missing = newer_release_missing(root, github, tags, sha, tag)
+        if missing:
+            print("Commit does not contain the published release " + missing + "; not resuming " + tag + ".")
+            return plan
+        plan["needs_release"] = True
         return plan
     numbers = version_parts(base)[0]
     line = sorted(
@@ -253,13 +257,27 @@ def plan_next_patch(root, base, sha, github):
          if version_parts(name[1:])[0][:2] == numbers[:2] and not version_parts(name[1:])[1]),
         key=version_key,
     )
-    if line and not is_ancestor(root, tags[line[-1]], sha):
-        # A rerun of an older commit must not ship as a newer patch than code already released.
-        print("Commit does not contain the latest release " + line[-1] + "; skipping automatic patch.")
-        return {"tag": line[-1], "sha": tags[line[-1]], "needs_release": False}
+    missing = newer_release_missing(root, github, tags, sha)
+    if missing:
+        # A rerun of an older commit must not ship as a newer release than code already published.
+        print("Commit does not contain the published release " + missing + "; skipping automatic patch.")
+        return {"tag": missing, "sha": tags[missing], "needs_release": False}
+    # Every existing tag on the line is reserved, published or not.
     released = [version_parts(name[1:])[0][2] for name in line]
     tag = "v{}.{}.{}".format(numbers[0], numbers[1], max([numbers[2], *released]) + 1)
     return {"tag": tag, "sha": sha, "needs_release": True}
+
+
+def newer_release_missing(root, github, tags, sha, tag=None):
+    """Return the latest published stable release, on any line, whose commit sha doesn't contain."""
+    published = [
+        r["tag_name"] for r in github.pages("/releases?per_page=100")
+        if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag and r["tag_name"] in tags
+    ]
+    if not published:
+        return None
+    latest = max(published, key=version_key)
+    return None if is_ancestor(root, tags[latest], sha) else latest
 
 
 def is_ancestor(root, ancestor, commit):
@@ -707,6 +725,11 @@ def main():
             parser.error("--repository is required for publication.")
         github = GitHub(args.repository)
         verify_bundle(args.directory, args.tag)
+        if "-rc." not in args.tag:
+            # Checked again here so a retried publish job can't ship code older than the latest release.
+            missing = newer_release_missing(args.root, github, remote_tags(args.root), args.sha, args.tag)
+            if missing:
+                raise ValueError("Commit does not contain the published release " + missing + "; refusing to publish.")
         ensure_tag(args.root, args.tag, args.sha, github)
         validate_commit(args.root, args.tag, args.sha, args.branch)
         publish_release(args.directory, args.tag, args.sha, github)
