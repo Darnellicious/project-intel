@@ -232,6 +232,9 @@ RC versions are published as prereleases.
 | PR event | Never publishes |
 
 An existing complete release is verified and skipped by normal version planning.
+The immutable `v0.2.0` release retains its original archive/checksum pair and
+pre-provider inventory for planning and marketplace publication. New publication
+still requires all three platform bundles; this exception does not replace assets.
 Matching incomplete drafts or tags left before publication can be retried using their
 tagged commit. Conflicting metadata or published assets fail rather than being replaced.
 Explicit tag events require the remote tag to still exist and resolve to the checked-out

@@ -11,7 +11,7 @@ function registryUrl(value: unknown): string {
   if (typeof value !== "string") throw new PackageRegistryError("A registry URL is required.");
   const registry = value.trim();
   if (registry === PUBLIC_REGISTRY || registry === PUBLIC_REGISTRY.slice(0, -1)) return PUBLIC_REGISTRY;
-  if (!/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+\/npm\/registry\/?$/.test(registry)) {
+  if (!/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+(?:@[^/?#@\s\\]+)?\/npm\/registry\/?$/.test(registry)) {
     throw new PackageRegistryError("Use the public npm registry or an HTTPS Azure Artifacts npm feed URL without credentials, query parameters, or fragments.");
   }
   if (registry.split("/").some((part) => {
@@ -40,7 +40,13 @@ export function readPackageRegistry(root?: string): PackageRegistryConfiguration
   if (!file) return { available: false, file: null, registry: null };
   const text = readFileSync(file, "utf8");
   const matches = [...text.matchAll(/^[ \t]*registry[ \t]*=[ \t]*(.*?)[ \t]*\r?$/gm)];
-  const registry = registryUrl(matches.at(-1)?.[1] ?? PUBLIC_REGISTRY);
+  let registry: string | null;
+  try {
+    registry = registryUrl(matches.at(-1)?.[1] ?? PUBLIC_REGISTRY);
+  } catch (error) {
+    if (!(error instanceof PackageRegistryError)) throw error;
+    registry = null;
+  }
   return { available: true, file, registry };
 }
 
@@ -52,6 +58,12 @@ export function writePackageRegistry(root: string | undefined, input: unknown): 
   const file = sourceFile(root);
   if (!file) throw new PackageRegistryError("Package registry configuration is available only in a Project Intel source checkout.");
   const original = readFileSync(file, "utf8");
+  if (process.platform === "win32" && original.split(/\r?\n/).some((line) => {
+    const key = /^[ \t]*([^#;\s][^=]*?)\s*=/.exec(line)?.[1].split(":").at(-1)?.trim();
+    return key !== undefined && /^(?:_auth(?:token)?|_password|username|password|key(?:file)?|cert(?:file)?)$/i.test(key);
+  })) {
+    throw new PackageRegistryError("Cannot safely rewrite a credential-bearing .npmrc on Windows. Move authentication settings to user-level npm configuration first.");
+  }
   const newline = original.includes("\r\n") ? "\r\n" : "\n";
   const lines = original.split(/\r?\n/).filter((line) => !/^[ \t]*registry[ \t]*=/.test(line));
   if (lines.at(-1) === "") lines.pop();

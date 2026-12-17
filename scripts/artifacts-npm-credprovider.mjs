@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -46,6 +46,6 @@ export function runProvider(root, args, environment = process.env) {
   if (result.status !== 0) throw new Error(`Azure Artifacts npm credential provider failed (${result.signal ?? result.status}).`);
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   runProvider(fileURLToPath(new URL(".", import.meta.url)), process.argv.slice(2));
 }

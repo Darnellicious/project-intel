@@ -127,13 +127,13 @@ function PackageRegistrySettings() {
       </p>
     </div>
   );
-  const selected = provider ?? (data.registry === "https://registry.npmjs.org/" ? "npm" : "azure-artifacts");
+  const selected = provider ?? (data.registry === null ? "" : data.registry === "https://registry.npmjs.org/" ? "npm" : "azure-artifacts");
   const feedUrl = provider === null ? (selected === "azure-artifacts" ? data.registry ?? "" : "") : feed;
   return (
     <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
       <div className="flex flex-wrap items-center gap-2 md:col-span-2">
         <div className="section-title">Package registry (optional)</div>
-        <button type="button" className="btn btn-primary ml-auto" disabled={save.isPending || (selected === "azure-artifacts" && !feedUrl.trim())}
+        <button type="button" className="btn btn-primary ml-auto" disabled={save.isPending || !selected || (selected === "azure-artifacts" && !feedUrl.trim())}
           onClick={() => save.mutate(selected === "npm" ? "https://registry.npmjs.org/" : feedUrl, {
             onSuccess: () => { setProvider(null); toast("Source checkout package registry saved"); },
             onError: (e) => toast(e.message, "err"),
@@ -149,6 +149,7 @@ function PackageRegistrySettings() {
           if (selected === "azure-artifacts") setFeed(feedUrl);
           setProvider(e.target.value === "npm" ? "npm" : "azure-artifacts");
         }}>
+          {data.registry === null && <option value="" disabled>Other registry configured: select a replacement</option>}
           <option value="npm">Public npm (default)</option>
           <option value="azure-artifacts">Azure DevOps Artifacts</option>
         </select>

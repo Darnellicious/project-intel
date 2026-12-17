@@ -79,14 +79,18 @@ restarting a request whose save result is unknown.
 
 In **Settings > Package registry (optional)**, select **Azure DevOps Artifacts** and
 paste the HTTPS npm registry URL from your feed's **Connect to feed** page. Both
-organization-scoped and project-scoped `pkgs.dev.azure.com` feed URLs are supported.
+organization-scoped and project-scoped `pkgs.dev.azure.com` feed URLs are supported,
+including views such as `feed@Release`. An existing unsupported registry is shown
+without exposing its URL; select a replacement to save a supported registry.
 Configure **npmjs.com as an upstream source** in that feed to proxy public packages.
 Click **Save package registry** separately from saving tracked projects.
 
 npm remains the package manager. Saving atomically updates only the source checkout's
 `.npmrc`; it does not install dependencies, change the lockfile, modify user/global npm
 settings, or configure Copilot/MCP authentication. Existing comments, authentication
-entries, and scoped registry overrides are preserved. Scoped overrides can send scoped
+entries, and scoped registry overrides are preserved. On Windows, saving refuses
+credential-bearing files rather than replacing their ACLs: move authentication
+settings to user-level npm configuration first. Scoped overrides can send scoped
 packages elsewhere. Environment variables and command-line flags can also override
 the registry. With npm's default `replace-registry-host=npmjs`, public npm URLs in the
 lockfile resolve through the selected feed during subsequent installs.
@@ -121,6 +125,9 @@ managed portable `@microsoft/artifacts-credprovider` and .NET 8, not these nativ
 
 This verifies the bundled file hashes, then invokes its sign-in flow. It does not
 change the project's selected registry or write credentials into the plugin.
+Windows setup resolves npm's user configuration from the checkout, even when invoked
+from an extracted plugin, and refuses symbolic links or junction ancestors in the
+credential destination or protected roots. Use ordinary directories for those paths.
 Add `-CheckOnly` to check provider presence/integrity and platform support without
 signing in. The script never downloads packages and fails if the bundle is incomplete.
 From source, package the plugin with the explicit provider input first; the setup

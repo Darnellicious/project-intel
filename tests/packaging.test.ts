@@ -98,7 +98,7 @@ for (const platform of ["linux-x64", "linux-arm64"]) {
     const manifest = JSON.parse(readFileSync(path.join(output, "providers/azure-artifacts/manifest.json"), "utf8"));
     assert.equal(manifest.platform, platform);
     write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
-    const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed/npm/registry/\n";
+    const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed@Release/npm/registry/\n";
     write("source checkout/.npmrc", registry);
     const setup = path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs");
     const check = spawnSync(process.execPath, [
@@ -113,12 +113,25 @@ for (const platform of ["linux-x64", "linux-arm64"]) {
       authenticated: "not-checked",
     });
     assert.equal(readFileSync(path.join(root, "source checkout/.npmrc"), "utf8"), registry);
+    const linkedPlugin = path.join(root, "linked-plugin");
+    symlinkSync(output, linkedPlugin, process.platform === "win32" ? "junction" : "dir");
+    const linkedCheck = spawnSync(process.execPath, [
+      path.join(linkedPlugin, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs"),
+      "--project-root", path.join(root, "source checkout"), "--check-only",
+    ], { encoding: "utf8" });
+    assert.equal(linkedCheck.status, 0, linkedCheck.stderr);
+    assert.deepEqual(JSON.parse(linkedCheck.stdout), JSON.parse(check.stdout));
     const launch = spawnSync(process.execPath, [
       path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.mjs"), "--help",
     ], { encoding: "utf8" });
     if (JSON.parse(check.stdout).supported) {
       assert.equal(launch.status, 0, launch.stderr);
       assert.match(launch.stdout, /Synthetic provider --help/);
+      const linkedLaunch = spawnSync(process.execPath, [
+        path.join(linkedPlugin, "providers/azure-artifacts/artifacts-npm-credprovider.mjs"), "--help",
+      ], { encoding: "utf8" });
+      assert.equal(linkedLaunch.status, 0, linkedLaunch.stderr);
+      assert.match(linkedLaunch.stdout, /Synthetic provider --help/);
       const shell = spawnSync("sh", [path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider"), "--help"], { encoding: "utf8" });
       assert.equal(shell.status, 0, shell.stderr);
       for (const file of ["artifacts-npm-credprovider", "runtime/bin/CredentialProvider.Microsoft", "runtime/bin/createdump"]) {
@@ -141,6 +154,23 @@ for (const platform of ["linux-x64", "linux-arm64"]) {
         assert.notEqual(unsafe.status, 0);
         assert.match(unsafe.stderr, /outside the source checkout/);
       }
+      const dangling = path.join(root, "dangling-userconfig");
+      const destination = path.join(root, "source checkout", "new-credentials");
+      symlinkSync(destination, dangling);
+      const danglingResult = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: dangling },
+      });
+      assert.notEqual(danglingResult.status, 0);
+      assert.match(danglingResult.stderr, /regular file/);
+      assert.equal(existsSync(destination), false);
+      const missingDirectory = path.join(root, "source checkout", "missing-directory");
+      const danglingDirectory = path.join(root, "dangling-directory");
+      symlinkSync(missingDirectory, danglingDirectory, "dir");
+      const danglingAncestor = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: path.join(danglingDirectory, ".npmrc") },
+      });
+      assert.notEqual(danglingAncestor.status, 0);
+      assert.equal(existsSync(missingDirectory), false);
       const link = path.join(root, "linked-source");
       symlinkSync(path.join(root, "source checkout"), link, "dir");
       const unsafe = spawnSync(process.execPath, args, {
@@ -152,6 +182,15 @@ for (const platform of ["linux-x64", "linux-arm64"]) {
       assert.notEqual(launch.status, 0);
       assert.match(launch.stderr, /does not match/);
     }
+    const launcherFile = path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.mjs");
+    const launcherSource = readFileSync(launcherFile, "utf8");
+    const marker = path.join(root, "executed-tampered-launcher");
+    writeFileSync(launcherFile, `${launcherSource}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "executed");\n`);
+    const tampered = spawnSync(process.execPath, [setup, "--project-root", path.join(root, "source checkout"), "--check-only"], { encoding: "utf8" });
+    assert.notEqual(tampered.status, 0);
+    assert.match(tampered.stderr, /launcher is modified/);
+    assert.equal(existsSync(marker), false);
+    writeFileSync(launcherFile, launcherSource);
     writeFileSync(path.join(output, "providers/azure-artifacts/runtime/bin/libcoreclr.so"), "tampered");
     assert.throws(() => validatePlugin(output), /provider resource/);
     rmSync(path.join(root, native, "bin/libhostpolicy.so"));
@@ -225,7 +264,7 @@ test("Agency metadata is optional and its absence does not change standard resou
 test.skipIf(process.platform !== "win32")("the installed npm setup script runs checks without downloading a provider or changing project files", () => {
   const project = path.join(root, "source checkout");
   write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
-  const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed/npm/registry/\n";
+  const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed@Release/npm/registry/\n";
   write("source checkout/.npmrc", registry);
   const output = packagePlugin(root);
   const result = spawnSync("powershell.exe", [
@@ -245,6 +284,50 @@ test.skipIf(process.platform !== "win32")("the installed npm setup script runs c
   });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Synthetic provider --help/);
+});
+
+test.skipIf(process.platform !== "win32")("Windows setup uses checkout userconfig and rejects junction ancestors", () => {
+  const userConfig = path.join(root, "user .npmrc");
+  write("provider-input/bin/index.js", `
+    import { writeFileSync } from "node:fs";
+    if (process.env.NPM_CONFIG_USERCONFIG !== ${JSON.stringify(userConfig)}) {
+      console.error("Unexpected credential destination");
+      process.exit(2);
+    }
+    writeFileSync(process.env.NPM_CONFIG_USERCONFIG, "synthetic-auth\\n");
+  `);
+  const output = packagePlugin(root);
+  const project = path.join(root, "source checkout");
+  write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
+  const registry = "registry=https://pkgs.dev.azure.com/example/_packaging/feed/npm/registry/\n";
+  const configure = (target: string) => write("source checkout/.npmrc",
+    `${registry}userconfig=${target.replaceAll("\\", "/")}\n`);
+  configure(userConfig);
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => key.toLowerCase() !== "npm_config_userconfig"));
+  const authenticate = (checkout = project) => spawnSync("powershell.exe", [
+    "-NoProfile", "-File", path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1"),
+    "-ProjectRoot", checkout,
+  ], { cwd: output, encoding: "utf8", env });
+  const result = authenticate();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(userConfig, "utf8"), "synthetic-auth\n");
+  assert.match(readFileSync(path.join(project, ".npmrc"), "utf8"), /userconfig=/);
+  for (const [index, target] of [project, output, path.join(output, "providers/azure-artifacts")].entries()) {
+    const junction = path.join(root, `linked-protected-${index}`);
+    symlinkSync(target, junction, "junction");
+    configure(path.join(junction, "new-credentials"));
+    const unsafe = authenticate();
+    assert.notEqual(unsafe.status, 0);
+    assert.match(unsafe.stderr, /junction ancestors/);
+    assert.equal(existsSync(path.join(target, "new-credentials")), false);
+  }
+  configure(userConfig);
+  const linkedProject = path.join(root, "linked-checkout");
+  symlinkSync(project, linkedProject, "junction");
+  const linked = authenticate(linkedProject);
+  assert.notEqual(linked.status, 0);
+  assert.match(linked.stderr, /junction ancestors/);
 });
 
 test("missing required resources preserve the previous package", () => {

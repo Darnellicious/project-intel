@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeEach, test } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -54,11 +54,34 @@ test("unsafe URLs and credential fields are rejected without changing npm config
     feed + "\n//pkgs.dev.azure.com/:_authToken=secret",
     feed.replace("/project/", "/../"), feed.replace("/project/", "/%2e%2e/"),
     feed.replace("/project/", "/%ZZ/"),
+    feed.replace("/packages/", "/packages@/"), feed.replace("/packages/", "/packages@Release@Other/"),
+    feed.replace("/example/", "/example@Release/"),
   ]) {
     assert.throws(() => writePackageRegistry(root, { registry }));
     assert.equal(readFileSync(file, "utf8"), original);
   }
   assert.throws(() => writePackageRegistry(root, { registry: feed, token: "secret" }), /authentication outside/);
+});
+
+test("feed views are accepted while unknown current registries stay private and replaceable", () => {
+  for (const view of ["Release", "Prerelease", "Local"]) {
+    const registry = feed.replace("/packages/", `/packages@${view}/`);
+    assert.equal(writePackageRegistry(root, { registry }).registry, registry);
+    assert.equal(readPackageRegistry(root).registry, registry);
+  }
+  writeFileSync(file, "registry=https://user:secret@custom.example/npm/\n");
+  assert.deepEqual(readPackageRegistry(root), { available: true, file, registry: null });
+  assert.equal(writePackageRegistry(root, { registry: feed }).registry, feed);
+});
+
+test.skipIf(process.platform !== "win32")("Windows refuses to copy credential settings into a replacement npmrc", () => {
+  for (const key of ["//pkgs.dev.azure.com/:_authToken", "_auth", "_password", "username", "keyfile", "cert"]) {
+    const original = `registry=${publicRegistry}\n${key}=private-value\n`;
+    writeFileSync(file, original);
+    assert.throws(() => writePackageRegistry(root, { registry: feed }), /credential-bearing/);
+    assert.equal(readFileSync(file, "utf8"), original);
+    assert.equal(readdirSync(root).some((name) => name.endsWith(".tmp")), false);
+  }
 });
 
 test("prebuilt plugins cannot write npm configuration and missing registry uses public npm", () => {

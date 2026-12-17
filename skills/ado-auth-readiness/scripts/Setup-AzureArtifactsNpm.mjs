@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,7 +19,7 @@ export async function setup(args) {
   const config = path.join(project, ".npmrc");
   if (lstatSync(config).isSymbolicLink()) throw new Error("The source .npmrc must not be a symbolic link.");
   const registry = [...readFileSync(config, "utf8").matchAll(/^\s*registry\s*=\s*(.*?)\s*$/gm)].at(-1)?.[1];
-  if (!registry || !/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+\/npm\/registry\/?$/.test(registry)
+  if (!registry || !/^https:\/\/pkgs\.dev\.azure\.com\/[^/?#@\s\\]+\/(?:[^/?#@\s\\]+\/)?_packaging\/[^/?#@\s\\]+(?:@[^/?#@\s\\]+)?\/npm\/registry\/?$/.test(registry)
     || registry.split("/").some((part) => [".", ".."].includes(decodeURIComponent(part)))) {
     throw new Error("Save a credential-free HTTPS pkgs.dev.azure.com npm registry URL in the source .npmrc first.");
   }
@@ -28,7 +29,17 @@ export async function setup(args) {
     provider = path.join(plugin, ".output", "project-intel", "providers", "azure-artifacts");
   }
   const installed = existsSync(path.join(provider, "manifest.json"));
-  const runtime = installed ? await import(pathToFileURL(path.join(provider, "artifacts-npm-credprovider.mjs"))) : null;
+  const launcher = path.join(provider, "artifacts-npm-credprovider.mjs");
+  if (installed) {
+    const inventory = JSON.parse(readFileSync(path.join(provider, "manifest.json"), "utf8"));
+    const hash = inventory.files?.["artifacts-npm-credprovider.mjs"];
+    const stat = lstatSync(launcher);
+    if (!stat.isFile() || stat.isSymbolicLink() || !/^[0-9a-f]{64}$/.test(hash ?? "")
+      || createHash("sha256").update(readFileSync(launcher)).digest("hex") !== hash) {
+      throw new Error("Bundled provider launcher is modified. Reinstall a verified plugin package.");
+    }
+  }
+  const runtime = installed ? await import(pathToFileURL(launcher)) : null;
   const checked = runtime?.checkProvider(provider);
   const supported = checked?.supported === true && process.platform === "linux";
   if (checkOnly) {
@@ -45,7 +56,8 @@ export async function setup(args) {
     throw new Error("Cannot resolve the npm user configuration path.");
   }
   function resolved(target) {
-    return existsSync(target) ? realpathSync(target) : path.join(resolved(path.dirname(target)), path.basename(target));
+    return lstatSync(target, { throwIfNoEntry: false }) ? realpathSync(target)
+      : path.join(resolved(path.dirname(target)), path.basename(target));
   }
   function outside(target) {
     for (const directory of [project, plugin, provider]) {
@@ -55,11 +67,12 @@ export async function setup(args) {
       }
     }
   }
-  outside(userConfig);
-  outside(tmpdir());
-  if (existsSync(userConfig) && (!lstatSync(userConfig).isFile() || lstatSync(userConfig).isSymbolicLink())) {
+  const userStat = lstatSync(userConfig, { throwIfNoEntry: false });
+  if (userStat && (!userStat.isFile() || userStat.isSymbolicLink())) {
     throw new Error("The npm user configuration must be a regular file, not a symbolic link.");
   }
+  outside(userConfig);
+  outside(tmpdir());
   console.error("Linux sign-in requires the distro's MSAL libraries and a working Secret Service keyring. Without them token caches may be unencrypted; see the bundled provider README before continuing.");
   const temporary = mkdtempSync(path.join(tmpdir(), "project-intel-npm-"));
   const previousMask = process.umask(0o077);
@@ -77,6 +90,6 @@ export async function setup(args) {
   }
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   await setup(process.argv.slice(2));
 }

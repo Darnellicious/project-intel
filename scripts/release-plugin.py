@@ -56,6 +56,10 @@ REQUIRED = ROOT_FILES | {
     "skills/project-intel-refresh-v2/scripts/artifacts.py",
     "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
 } | {PROVIDER + name for name in PROVIDER_FILES | {"manifest.json"}}
+LEGACY_REQUIRED = {name for name in REQUIRED if not name.startswith(PROVIDER)} - {
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
+}
 FORBIDDEN = {
     "node_modules", "tests", "__pycache__", "snapshots", "digests", "notes",
     "credentials", ".git", ".cache", ".npm", ".vite", ".tanstack",
@@ -160,13 +164,7 @@ def plan_release(root, event, github, tag=None):
                 raise ValueError("Existing release target or prerelease status does not match.")
             if not current["draft"] and not explicit_tag:
                 assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
-                names = [a["name"] for a in assets]
-                expected_names = {name for platform in PLATFORMS for name in asset_names(tag, platform)}
-                if len(names) != len(expected_names) or set(names) != expected_names:
-                    raise ValueError("Published release is incomplete or has unexpected assets.")
-                payload = {a["name"]: github.download(a) for a in assets}
-                for platform in PLATFORMS:
-                    verify_payload(payload, tag, platform)
+                published_files(assets, tag, github)
                 return plan
     plan["needs_release"] = True
     return plan
@@ -265,7 +263,10 @@ def executable_file(name):
     }
 
 
-def inspect_archive(archive, tag):
+def inspect_archive(archive, tag, legacy=False):
+    if legacy and tag != "v0.2.0":
+        raise ValueError("Legacy archives are supported only for the existing v0.2.0 release.")
+    required = LEGACY_REQUIRED if legacy else REQUIRED
     files = {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         total = 0
@@ -278,7 +279,7 @@ def inspect_archive(archive, tag):
             if not (entry.isfile() or entry.isdir()):
                 raise ValueError("Archive links and special files are forbidden: " + entry.name)
             if entry.isdir():
-                if name and not any(p.startswith(name + "/") for p in REQUIRED) and not (
+                if name and not any(p.startswith(name + "/") for p in required) and not (
                     name.startswith("skills/") or name.startswith(RUNTIME + "dist/assets")
                 ):
                     raise ValueError("Unexpected archive directory: " + entry.name)
@@ -288,13 +289,16 @@ def inspect_archive(archive, tag):
             if executable_file(name) and entry.mode & 0o111 != 0o111:
                 raise ValueError("Provider executable permission is missing: " + entry.name)
             total += entry.size
-            if total > 128 * 1024 * 1024 or not allowed_file(name):
+            if total > 128 * 1024 * 1024 or not allowed_file(name) or (
+                legacy and (name.startswith(PROVIDER) or name in REQUIRED - LEGACY_REQUIRED)
+            ):
                 raise ValueError("Unexpected or oversized archive content: " + entry.name)
             files[name] = tar.extractfile(entry).read()
-    missing = REQUIRED - files.keys()
+    missing = required - files.keys()
     if missing or not any(name.startswith(RUNTIME + "dist/assets/") for name in files):
         raise ValueError("Incomplete plugin archive; missing required files/assets: " + ", ".join(sorted(missing)))
-    validate_provider(files)
+    if not legacy:
+        validate_provider(files)
     validate_metadata(files, tag, packaged=True)
     json.loads(files[".mcp.json"])
     return files
@@ -308,17 +312,36 @@ def asset_names(tag, platform="win32-x64"):
     return archive, archive + ".sha256"
 
 
-def verify_payload(payload, tag, platform="win32-x64"):
-    archive_name, checksum_name = asset_names(tag, platform)
+def verify_payload(payload, tag, platform="win32-x64", legacy=False):
+    archive_name, checksum_name = (
+        ("project-intel-v0.2.0.tar.gz", "project-intel-v0.2.0.tar.gz.sha256")
+        if legacy else asset_names(tag, platform)
+    )
     archive = payload[archive_name]
     checksum = payload[checksum_name]
     expected = f"{hashlib.sha256(archive).hexdigest()}  {archive_name}\n".encode()
     if checksum != expected:
         raise ValueError("Archive checksum does not match its sidecar.")
-    files = inspect_archive(archive, tag)
-    if json.loads(files[PROVIDER + "manifest.json"])["platform"] != platform:
+    files = inspect_archive(archive, tag, legacy=legacy)
+    if not legacy and json.loads(files[PROVIDER + "manifest.json"])["platform"] != platform:
         raise ValueError("Archive provider platform does not match the asset name.")
     return {archive_name: archive, checksum_name: checksum}
+
+
+def published_files(assets, tag, github):
+    names = [asset["name"] for asset in assets]
+    legacy_names = {"project-intel-v0.2.0.tar.gz", "project-intel-v0.2.0.tar.gz.sha256"}
+    legacy = tag == "v0.2.0" and set(names) == legacy_names
+    expected_names = legacy_names if legacy else {
+        name for platform in PLATFORMS for name in asset_names(tag, platform)
+    }
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("Published release is incomplete or has unexpected assets.")
+    payload = {asset["name"]: github.download(asset) for asset in assets}
+    for platform in ("win32-x64",) if legacy else PLATFORMS:
+        verify_payload(payload, tag, platform, legacy=legacy)
+    archive = "project-intel-v0.2.0.tar.gz" if legacy else asset_names(tag)[0]
+    return inspect_archive(payload[archive], tag, legacy=legacy)
 
 
 def verify_bundle(directory, tag, platform=None):
@@ -458,14 +481,7 @@ def marketplace_files(root, github):
     if current["draft"] or current["prerelease"] or "-rc." in tag:
         raise ValueError("A published stable release is required for the marketplace.")
     assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
-    names = [asset["name"] for asset in assets]
-    expected_names = {name for platform in PLATFORMS for name in asset_names(tag, platform)}
-    if len(names) != len(expected_names) or set(names) != expected_names:
-        raise ValueError("Stable release is incomplete or has unexpected assets.")
-    payload = {asset["name"]: github.download(asset) for asset in assets}
-    for platform in PLATFORMS:
-        verify_payload(payload, tag, platform)
-    files = inspect_archive(payload[asset_names(tag)[0]], tag)
+    files = published_files(assets, tag, github)
     catalog = (root / "plugin/.github/plugin/marketplace.json").read_bytes()
     metadata = json.loads(catalog)
     plugins = metadata.get("plugins")

@@ -34,7 +34,7 @@ $registry = $null
 foreach ($line in [IO.File]::ReadAllLines($configFile)) {
   if ($line -match '^\s*registry\s*=\s*(.*?)\s*$') { $registry = $Matches[1] }
 }
-if ($registry -cnotmatch '^https://pkgs\.dev\.azure\.com/[^/?#@\s\\]+/(?:[^/?#@\s\\]+/)?_packaging/[^/?#@\s\\]+/npm/registry/?$') {
+if ($registry -cnotmatch '^https://pkgs\.dev\.azure\.com/[^/?#@\s\\]+/(?:[^/?#@\s\\]+/)?_packaging/[^/?#@\s\\]+(?:@[^/?#@\s\\]+)?/npm/registry/?$') {
   throw 'Save a credential-free HTTPS pkgs.dev.azure.com npm registry URL in the source .npmrc first.'
 }
 foreach ($part in $registry.Split('/')) {
@@ -72,7 +72,7 @@ if ($installed) {
     if (-not $metadata.files.PSObject.Properties[$file]) { throw 'The bundled npm credential provider inventory is incomplete.' }
   }
 }
-$node = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+$node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $platform = (& $node -p "process.platform + '-' + process.arch" | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the Node.js runtime platform.' }
 if ($CheckOnly) {
@@ -89,12 +89,35 @@ if ($platform -ne 'win32-x64') { throw 'The bundled credential provider requires
 if (-not $installed) { throw 'The bundled npm credential provider is missing. Build or reinstall a complete plugin package; no provider will be downloaded automatically.' }
 if ($metadata.platform -ne $platform) { throw 'Install the Windows x64 plugin bundle; this bundle contains a different provider platform.' }
 
-$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction Stop).Source
-$userConfig = (& $npm config get userconfig | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathRooted($userConfig) -or $userConfig -match '[\r\n]') {
+$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+Push-Location -LiteralPath $ProjectRoot
+try {
+  $userConfig = (& $npm config get userconfig | Out-String).Trim()
+  $npmExitCode = $LASTEXITCODE
+} finally {
+  Pop-Location
+}
+if ($npmExitCode -ne 0 -or -not [IO.Path]::IsPathRooted($userConfig) -or $userConfig -match '[\r\n]') {
   throw 'Cannot resolve the user-level npm configuration path.'
 }
 $userConfig = [IO.Path]::GetFullPath($userConfig)
+function Assert-NoReparseAncestor([string]$Path) {
+  $current = [IO.Path]::GetFullPath($Path)
+  while ($current) {
+    try {
+      $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'The npm user configuration and protected roots must not use symbolic links or junction ancestors.'
+      }
+    } catch [System.Management.Automation.ItemNotFoundException] {
+      # A missing destination is allowed, but its existing ancestors must be checked.
+    }
+    $current = [IO.Path]::GetDirectoryName($current)
+  }
+}
+foreach ($directory in @($userConfig, $ProjectRoot, $pluginRoot, $providerRoot)) {
+  Assert-NoReparseAncestor $directory
+}
 foreach ($directory in @($ProjectRoot, $pluginRoot, $providerRoot)) {
   $prefix = $directory.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
   if ($userConfig.Equals($directory, [StringComparison]::OrdinalIgnoreCase) -or
@@ -108,16 +131,16 @@ if ((Test-Path -LiteralPath $userConfig) -and
 }
 $previousOverride = $env:ARTIFACTS_NPM_CREDENTIAL_PROVIDER_PACKAGE_OVERRIDE
 $previousUserConfig = $env:NPM_CONFIG_USERCONFIG
-$temporary = New-TemporaryFile
+$temporary = [IO.Path]::GetTempFileName()
 try {
-  [IO.File]::WriteAllText($temporary.FullName, "registry=$registry`n", (New-Object Text.UTF8Encoding($false)))
+  [IO.File]::WriteAllText($temporary, "registry=$registry`n", (New-Object Text.UTF8Encoding($false)))
   $env:ARTIFACTS_NPM_CREDENTIAL_PROVIDER_PACKAGE_OVERRIDE = Join-Path $providerRoot 'runtime'
   $env:NPM_CONFIG_USERCONFIG = $userConfig
-  & $node (Join-Path $providerRoot 'npm\bin\index.js') --config-file $temporary.FullName --verbosity error
+  & $node (Join-Path $providerRoot 'npm\bin\index.js') --config-file $temporary --verbosity error
   if ($LASTEXITCODE -ne 0) { throw 'Azure Artifacts npm authentication failed. Check sign-in, feed access, and tenant policy before retrying.' }
   Write-Output 'Authentication helper completed. Credentials were written only to the npm user configuration. Feed access has not been independently verified.'
 } finally {
   $env:ARTIFACTS_NPM_CREDENTIAL_PROVIDER_PACKAGE_OVERRIDE = $previousOverride
   $env:NPM_CONFIG_USERCONFIG = $previousUserConfig
-  Remove-Item -LiteralPath $temporary.FullName -Force
+  Remove-Item -LiteralPath $temporary -Force
 }

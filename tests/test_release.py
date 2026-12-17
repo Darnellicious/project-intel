@@ -1,9 +1,11 @@
 import copy
+import gzip
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -108,7 +110,8 @@ class ReleaseTests(unittest.TestCase):
 
     def archive(self, files=None, special=None):
         buffer = io.BytesIO()
-        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as compressed, \
+                tarfile.open(fileobj=compressed, mode="w") as tar:
             for name, content in (files if files is not None else self.files).items():
                 entry = tarfile.TarInfo("project-intel/" + name)
                 entry.size = len(content)
@@ -180,6 +183,38 @@ class ReleaseTests(unittest.TestCase):
         catalog = json.loads(files[".github/plugin/marketplace.json"])
         self.assertEqual(catalog["plugins"][0]["source"], ".")
         self.assertEqual(files[".gitattributes"], b"* -text -filter -ident\n")
+
+    def test_existing_legacy_release_can_be_planned_and_published_to_marketplace(self):
+        self.stable_marketplace()
+        tag = "v0.2.0"
+        files = {name: content for name, content in self.files.items()
+                 if name not in release.REQUIRED - release.LEGACY_REQUIRED
+                 and not name.startswith(release.PROVIDER)}
+        files[".claude-plugin/plugin.json"] = b'{"name":"project-intel","version":"0.2.0"}'
+        archive = self.archive(files)
+        name = "project-intel-v0.2.0.tar.gz"
+        self.github.assets = {
+            name: archive, name + ".sha256": f"{hashlib.sha256(archive).hexdigest()}  {name}\n".encode(),
+        }
+        self.github.release.update(tag_name=tag, target_commitish=SHA)
+        self.assertEqual(release.marketplace_files(self.root, self.github)[1]["README.md"], files["README.md"])
+        with patch.object(release, "source_metadata"), \
+                patch.object(release, "run", return_value=SHA), \
+                patch.object(release, "remote_tag_commit", return_value=SHA):
+            self.write(self.root / "package.json", b'{"version":"0.2.0"}')
+            self.assertFalse(release.plan_release(self.root, "schedule", self.github)["needs_release"])
+        self.assertEqual(self.github.writes, [])
+        self.github.corrupt_download = True
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            release.marketplace_files(self.root, self.github)
+        self.github.corrupt_download = False
+        self.github.assets.pop(name + ".sha256")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            release.marketplace_files(self.root, self.github)
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            release.inspect_archive(archive, tag)
+        with self.assertRaisesRegex(ValueError, "only"):
+            release.inspect_archive(archive, "v1.2.3", legacy=True)
 
     def test_marketplace_rejects_unpublished_prerelease_corrupt_or_incomplete_payload(self):
         self.stable_marketplace()
@@ -303,7 +338,7 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 release.run(["git", "checkout", "--quiet", "--detach", default], cwd=self.root)
                 result = subprocess.run(
-                    ["bash", "-e", "-o", "pipefail", "-c", script], cwd=self.root,
+                    [shutil.which("bash") or "bash", "-e", "-o", "pipefail", "-c", script], cwd=self.root,
                     env={**os.environ, "RELEASE_SHA": candidate, "DEFAULT_BRANCH": "main"},
                     capture_output=True, text=True,
                 )
