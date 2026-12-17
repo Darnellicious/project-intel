@@ -291,26 +291,40 @@ validation uses it to verify all client chunks.
 
 ## Versioned GitHub releases
 
-The **Release plugin** workflow uses version-based automatic releases: a change to
-`package.json` on `main` releases an untagged minor/major version (patch component zero).
-The daily run at 22:00 UTC and manual **Run workflow** runs also release patch versions.
-Manual runs must target the default branch. Pushed `v*` tags remain supported for explicit
-releases, including release candidates. PR events never publish.
+The **Release plugin** workflow releases every push to `main`. The daily run at 22:00 UTC
+and manual **Run workflow** runs plan the latest `main` the same way, so they retry a
+release that failed. Manual runs must target the default branch. Pushed `v*` tags remain
+supported for explicit releases, including release candidates. PR events never publish.
 
 It uses Node.js 24 LTS and Python 3.13 to run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
 and `npm run package`. Only its publication job has `contents: write`; that job does not
 install dependencies or rebuild. npm remains private; no npm or marketplace publication
 is performed.
 
-`package.json` is the version authority. Update its `version`, both the top-level and
-`packages[""]` versions in `package-lock.json`, and `plugin/.claude-plugin/plugin.json`
-to the same value. Preserve the existing `plugin/agency.json` identity. Supported tags
-are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RCs become GitHub prereleases.
-Merge through the normal review process; automatic publication creates the tag at the
-verified commit only after the build succeeds. Existing complete releases are verified
-and skipped; incomplete published releases fail, while matching drafts can resume.
+Every merge to `main` publishes a release; nobody needs to bump a version or install a
+hook. `package.json` sets the release line. When its version has no published release yet
+(for example after a manual bump to `0.3.0`), that exact version is released. Otherwise the
+workflow takes the next patch after the highest published tag on that line (`0.2.1`,
+`0.2.2`, ...) and writes it into `package.json`, both `package-lock.json` versions, and
+`plugin/.claude-plugin/plugin.json` inside the CI checkout only, so the released archive
+always names its own version. Nothing is committed back to `main`, so the repository's
+`package.json` shows the release line rather than the latest patch; the latest release
+on GitHub is the live version.
 
-To publish the current version immediately after merging, use:
+To start a new minor or major line, set the same value in `package.json`, both the
+top-level and `packages[""]` versions in `package-lock.json`, and
+`plugin/.claude-plugin/plugin.json`. Preserve the existing `plugin/agency.json` identity.
+Supported tags are exactly `vX.Y.Z` or `vX.Y.Z-rc.N`, without leading zeroes. RCs become
+GitHub prereleases and are never bumped automatically. Merge through the normal review
+process; automatic publication creates the tag at the verified commit only after the
+build succeeds. Existing complete releases are verified and skipped; incomplete published
+releases fail, while matching drafts can resume. When merges land faster than a release
+finishes, GitHub may drop a queued run; the next release then includes those changes
+instead of each merge getting its own. A rerun of an older commit never ships as a newer
+patch than code already released. The nightly run retries the latest merge if its
+release failed.
+
+To retry the release of the latest `main` right away, use:
 
 ```powershell
 gh workflow run release.yml --repo Darnellicious/project-intel --ref main
