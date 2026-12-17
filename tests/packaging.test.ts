@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "vitest";
 import { fileURLToPath } from "node:url";
-import { packagePlugin, validatePlugin } from "../scripts/package-plugin.mjs";
+import { packagePlugin as buildPlugin, validatePlugin } from "../scripts/package-plugin.mjs";
 import { verifyPackage } from "../scripts/verify-package.mjs";
 
 const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -16,8 +16,11 @@ const resources = [
   `${refresh}/SKILL.md`, `${refresh}/references/refresh-checkpoints.md`,
   `${refresh}/scripts/artifacts.py`, `${refresh}/scripts/validate_snapshot.py`,
   "skills/ado-auth-readiness/SKILL.md", "skills/ado-auth-readiness/references/identity-boundaries.md",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
 ];
 let root: string;
+const packagePlugin = (directory: string) => buildPlugin(directory, path.join(directory, "provider-input"), "win32-x64");
 
 function packagedPath(file: string): string {
   if (file.startsWith("plugin/")) return file.slice("plugin/".length);
@@ -33,6 +36,26 @@ function write(relative: string, content = relative): void {
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "project-intel-package-test-"));
   for (const file of resources) write(file, readFileSync(path.join(sourceRoot, file), "utf8"));
+  write("scripts/artifacts-npm-credprovider.cmd", readFileSync(path.join(sourceRoot, "scripts/artifacts-npm-credprovider.cmd"), "utf8"));
+  for (const file of ["artifacts-npm-credprovider", "artifacts-npm-credprovider.mjs"]) {
+    write(`scripts/${file}`, readFileSync(path.join(sourceRoot, "scripts", file), "utf8"));
+  }
+  write("provider-input/package.json", JSON.stringify({
+    name: "@microsoft/artifacts-npm-credprovider", version: "1.2.1", license: "MIT", type: "module",
+  }));
+  for (const file of ["LICENSE.txt", "README.md", "dist/resources/resources.json"]) write(`provider-input/${file}`);
+  write("provider-input/bin/index.js", 'console.log("Synthetic provider --help");');
+  write("provider-input/dist/artifacts-npm-credprovider.cjs", 'console.log("Synthetic provider");');
+  const native = "provider-input/node_modules/@microsoft/artifacts-credprovider-win-x64";
+  write(`${native}/package.json`, JSON.stringify({
+    name: "@microsoft/artifacts-credprovider-win-x64", version: "2.0.5", license: "MIT",
+  }));
+  for (const file of [
+    "LICENSE.txt", "README.md", "index.js", "bin/CredentialProvider.Microsoft.exe", "bin/CredentialProvider.Microsoft.dll",
+    "bin/CredentialProvider.Microsoft.deps.json", "bin/CredentialProvider.Microsoft.runtimeconfig.json",
+    "bin/hostfxr.dll", "bin/hostpolicy.dll", "bin/coreclr.dll", "bin/System.Private.CoreLib.dll",
+    "bin/msalruntime.dll", "bin/LICENSE", "bin/ThirdPartyNotices.txt",
+  ]) write(`${native}/${file}`);
   write("extension.mjs", 'import { joinSession } from "@microsoft/copilot-sdk/extension";');
   write("dist/index.html", '<script type="module" src="/assets/app-12345678.js"></script><link href="/assets/app-12345678.css">');
   write("dist/assets/app-12345678.js");
@@ -44,11 +67,157 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+for (const platform of ["linux-x64", "linux-arm64"]) {
+  test(`packages and validates the ${platform} provider without Windows binaries`, () => {
+    const native = `provider-input/node_modules/@microsoft/artifacts-credprovider-${platform}`;
+    write(`${native}/package.json`, JSON.stringify({
+      name: `@microsoft/artifacts-credprovider-${platform}`, version: "2.0.5", license: "MIT",
+    }));
+    for (const file of [
+      "LICENSE.txt", "README.md", "index.js", "bin/CredentialProvider.Microsoft", "bin/CredentialProvider.Microsoft.dll",
+      "bin/CredentialProvider.Microsoft.deps.json", "bin/CredentialProvider.Microsoft.runtimeconfig.json",
+      "bin/libhostfxr.so", "bin/libhostpolicy.so", "bin/libcoreclr.so", "bin/libmsalruntime.so", "bin/createdump",
+      "bin/System.Private.CoreLib.dll", "bin/LICENSE", "bin/ThirdPartyNotices.txt",
+    ]) write(`${native}/${file}`);
+    write("provider-input/bin/index.js", `
+      import { readFileSync, writeFileSync } from "node:fs";
+      if (process.argv.includes("--help")) console.log("Synthetic provider --help");
+      else {
+        const config = process.argv[process.argv.indexOf("--config-file") + 1];
+        if (!readFileSync(config, "utf8").startsWith("registry=https://pkgs.dev.azure.com/")) process.exit(2);
+        if (!process.env.ARTIFACTS_NPM_CREDENTIAL_PROVIDER_PACKAGE_OVERRIDE.endsWith("runtime")) process.exit(3);
+        writeFileSync(process.env.NPM_CONFIG_USERCONFIG, "synthetic-auth\\n");
+      }
+    `);
+    const output = buildPlugin(root, path.join(root, "provider-input"), platform);
+    const files = validatePlugin(output);
+    assert.ok(files.includes("providers/azure-artifacts/runtime/bin/libcoreclr.so"));
+    assert.ok(files.includes("providers/azure-artifacts/artifacts-npm-credprovider"));
+    assert.equal(files.some((file) => file.endsWith(".exe")), false);
+    assert.doesNotThrow(() => verifyPackage(output));
+    const manifest = JSON.parse(readFileSync(path.join(output, "providers/azure-artifacts/manifest.json"), "utf8"));
+    assert.equal(manifest.platform, platform);
+    write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
+    const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed@Release/npm/registry/\n";
+    write("source checkout/.npmrc", registry);
+    const setup = path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs");
+    const check = spawnSync(process.execPath, [
+      setup, "--project-root", path.join(root, "source checkout"), "--check-only",
+    ], { encoding: "utf8" });
+    assert.equal(check.status, 0, check.stderr);
+    const report = process.report.getReport() as { header: { glibcVersionRuntime?: string } };
+    assert.deepEqual(JSON.parse(check.stdout), {
+      provider: "@microsoft/artifacts-npm-credprovider", version: "1.2.1",
+      installed: true, supported: platform === `${process.platform}-${process.arch}`
+        && !!report.header.glibcVersionRuntime,
+      authenticated: "not-checked",
+    });
+    const feed = registry.trim().slice("registry=".length);
+    for (const value of [`"${feed}"`, `'${feed}'`, `${feed} # local feed`, `${feed} ; local feed`]) {
+      write("source checkout/.npmrc", `registry=${value}\n`);
+      const quoted = spawnSync(process.execPath, [
+        setup, "--project-root", path.join(root, "source checkout"), "--check-only",
+      ], { encoding: "utf8" });
+      assert.equal(quoted.status, 0, quoted.stderr);
+      assert.deepEqual(JSON.parse(quoted.stdout), JSON.parse(check.stdout));
+    }
+    write("source checkout/.npmrc", registry);
+    assert.equal(readFileSync(path.join(root, "source checkout/.npmrc"), "utf8"), registry);
+    const linkedPlugin = path.join(root, "linked-plugin");
+    symlinkSync(output, linkedPlugin, process.platform === "win32" ? "junction" : "dir");
+    const linkedCheck = spawnSync(process.execPath, [
+      path.join(linkedPlugin, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs"),
+      "--project-root", path.join(root, "source checkout"), "--check-only",
+    ], { encoding: "utf8" });
+    assert.equal(linkedCheck.status, 0, linkedCheck.stderr);
+    assert.deepEqual(JSON.parse(linkedCheck.stdout), JSON.parse(check.stdout));
+    const launch = spawnSync(process.execPath, [
+      path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.mjs"), "--help",
+    ], { encoding: "utf8" });
+    if (JSON.parse(check.stdout).supported) {
+      assert.equal(launch.status, 0, launch.stderr);
+      assert.match(launch.stdout, /Synthetic provider --help/);
+      const linkedLaunch = spawnSync(process.execPath, [
+        path.join(linkedPlugin, "providers/azure-artifacts/artifacts-npm-credprovider.mjs"), "--help",
+      ], { encoding: "utf8" });
+      assert.equal(linkedLaunch.status, 0, linkedLaunch.stderr);
+      assert.match(linkedLaunch.stdout, /Synthetic provider --help/);
+      const shell = spawnSync("sh", [path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider"), "--help"], { encoding: "utf8" });
+      assert.equal(shell.status, 0, shell.stderr);
+      for (const file of ["artifacts-npm-credprovider", "runtime/bin/CredentialProvider.Microsoft", "runtime/bin/createdump"]) {
+        assert.equal(statSync(path.join(output, "providers/azure-artifacts", file)).mode & 0o777, 0o755);
+      }
+      const userConfig = path.join(root, "user .npmrc");
+      const args = [setup, "--project-root", path.join(root, "source checkout")];
+      const authenticate = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: userConfig },
+      });
+      assert.equal(authenticate.status, 0, authenticate.stderr);
+      assert.match(authenticate.stderr, /unencrypted/);
+      assert.equal(readFileSync(userConfig, "utf8"), "synthetic-auth\n");
+      assert.equal(statSync(userConfig).mode & 0o777, 0o600);
+      assert.equal(readFileSync(path.join(root, "source checkout/.npmrc"), "utf8"), registry);
+      for (const target of [path.join(root, "source checkout/.npmrc"), path.join(output, "credentials")]) {
+        const unsafe = spawnSync(process.execPath, args, {
+          encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: target },
+        });
+        assert.notEqual(unsafe.status, 0);
+        assert.match(unsafe.stderr, /outside the source checkout/);
+      }
+      const dangling = path.join(root, "dangling-userconfig");
+      const destination = path.join(root, "source checkout", "new-credentials");
+      symlinkSync(destination, dangling);
+      const danglingResult = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: dangling },
+      });
+      assert.notEqual(danglingResult.status, 0);
+      assert.match(danglingResult.stderr, /regular file/);
+      assert.equal(existsSync(destination), false);
+      const missingDirectory = path.join(root, "source checkout", "missing-directory");
+      const danglingDirectory = path.join(root, "dangling-directory");
+      symlinkSync(missingDirectory, danglingDirectory, "dir");
+      const danglingAncestor = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: path.join(danglingDirectory, ".npmrc") },
+      });
+      assert.notEqual(danglingAncestor.status, 0);
+      assert.equal(existsSync(missingDirectory), false);
+      const link = path.join(root, "linked-source");
+      symlinkSync(path.join(root, "source checkout"), link, "dir");
+      const unsafe = spawnSync(process.execPath, args, {
+        encoding: "utf8", env: { ...process.env, NPM_CONFIG_USERCONFIG: path.join(link, "credentials") },
+      });
+      assert.notEqual(unsafe.status, 0);
+      assert.match(unsafe.stderr, /outside the source checkout/);
+    } else {
+      assert.notEqual(launch.status, 0);
+      assert.match(launch.stderr, /does not match/);
+    }
+    const launcherFile = path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.mjs");
+    const launcherSource = readFileSync(launcherFile, "utf8");
+    const marker = path.join(root, "executed-tampered-launcher");
+    writeFileSync(launcherFile, `${launcherSource}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "executed");\n`);
+    const tampered = spawnSync(process.execPath, [setup, "--project-root", path.join(root, "source checkout"), "--check-only"], { encoding: "utf8" });
+    assert.notEqual(tampered.status, 0);
+    assert.match(tampered.stderr, /launcher is modified/);
+    assert.equal(existsSync(marker), false);
+    writeFileSync(launcherFile, launcherSource);
+    writeFileSync(path.join(output, "providers/azure-artifacts/runtime/bin/libcoreclr.so"), "tampered");
+    assert.throws(() => validatePlugin(output), /provider resource/);
+    rmSync(path.join(root, native, "bin/libhostpolicy.so"));
+    assert.throws(() => buildPlugin(root, path.join(root, "provider-input"), platform), /provider resource/);
+  });
+}
+
+test("unsupported provider targets do not publish a bundle", () => {
+  assert.throws(() => buildPlugin(root, path.join(root, "provider-input"), "linux-musl-x64"), /Unsupported provider platform/);
+});
+
 test("packages both complete skills and built runtime without arbitrary development or user files", () => {
   const excluded = [
     "server/extension.ts", "node_modules/private/index.js", "snapshots/private.json", ".env",
     `${refresh}/tests/test_validate.py`, `${refresh}/scripts/__pycache__/validate.pyc`,
     `${refresh}/scripts/.env`, `${refresh}/references/private.json`, "skills/private/SKILL.md",
+    "skills/ado-auth-readiness/scripts/vsts-npm-auth.exe",
   ];
   for (const file of excluded) write(file);
   const output = packagePlugin(root);
@@ -61,7 +230,37 @@ test("packages both complete skills and built runtime without arbitrary developm
   }
   for (const file of excluded) assert.equal(existsSync(path.join(output, file)), false, file);
   assert.equal(existsSync(path.join(output, "plugin")), false);
-  assert.equal(validatePlugin(output).length, resources.length + 5);
+  assert.ok(validatePlugin(output).includes("providers/azure-artifacts/runtime/bin/CredentialProvider.Microsoft.exe"));
+  assert.equal(readFileSync(path.join(output, "providers/azure-artifacts/npm/LICENSE.txt"), "utf8"),
+    readFileSync(path.join(root, "provider-input/LICENSE.txt"), "utf8"));
+});
+
+test("packaging requires an explicit pinned provider input and rejects missing native runtime files", () => {
+  assert.throws(() => buildPlugin(root, "", "win32-x64"), /PROJECT_INTEL_NPM_PROVIDER_ROOT/);
+  const output = packagePlugin(root);
+  const runtime = path.join(root, "provider-input/node_modules/@microsoft/artifacts-credprovider-win-x64");
+  rmSync(path.join(runtime, "bin/hostpolicy.dll"));
+  assert.throws(() => packagePlugin(root), /provider resource/);
+  assert.ok(validatePlugin(output).includes("providers/azure-artifacts/manifest.json"));
+});
+
+test("packaging rejects an unapproved provider version instead of using a global installation", () => {
+  write("provider-input/package.json", JSON.stringify({
+    name: "@microsoft/artifacts-npm-credprovider", version: "0.0.0", license: "MIT",
+  }));
+  assert.throws(() => packagePlugin(root), /Expected MIT-licensed/);
+});
+
+test("bundled provider integrity, notices, and file inventory are validated", () => {
+  const output = packagePlugin(root);
+  const file = path.join(output, "providers/azure-artifacts/runtime/bin/coreclr.dll");
+  const original = readFileSync(file);
+  writeFileSync(file, "modified");
+  assert.throws(() => validatePlugin(output), /provider resource/);
+  assert.throws(() => verifyPackage(output), /provider resource/);
+  writeFileSync(file, original);
+  write(".output/project-intel/providers/azure-artifacts/.npmrc", "not distributable");
+  assert.throws(() => validatePlugin(output), /provider files/);
 });
 
 test("Agency metadata is optional and its absence does not change standard resources", () => {
@@ -70,6 +269,86 @@ test("Agency metadata is optional and its absence does not change standard resou
   assert.equal(existsSync(path.join(output, "agency.json")), false);
   assert.ok(validatePlugin(output).includes(`${runtime}/extension.mjs`));
   assert.doesNotThrow(() => verifyPackage(output));
+});
+
+test.skipIf(process.platform !== "win32")("the installed npm setup script runs checks without downloading a provider or changing project files", () => {
+  const project = path.join(root, "source checkout");
+  write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
+  const registry = "registry=https://pkgs.dev.azure.com/example/project/_packaging/feed@Release/npm/registry/\n";
+  write("source checkout/.npmrc", registry);
+  const output = packagePlugin(root);
+  const result = spawnSync("powershell.exe", [
+    "-NoProfile", "-File", path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1"),
+    "-ProjectRoot", project, "-CheckOnly",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const check = JSON.parse(result.stdout);
+  assert.equal(check.authenticated, "not-checked");
+  assert.equal(check.installed, true);
+  assert.equal(readFileSync(path.join(project, ".npmrc"), "utf8"), registry);
+  assert.equal(existsSync(path.join(output, "node_modules")), false);
+  assert.equal(existsSync(path.join(output, ".npmrc")), false);
+  const feed = registry.trim().slice("registry=".length);
+  for (const value of [`"${feed}"`, `'${feed}'`, `${feed} # local feed`, `${feed} ; local feed`]) {
+    write("source checkout/.npmrc", `registry=${value}\n`);
+    const quoted = spawnSync("powershell.exe", [
+      "-NoProfile", "-File", path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1"),
+      "-ProjectRoot", project, "-CheckOnly",
+    ], { encoding: "utf8" });
+    assert.equal(quoted.status, 0, quoted.stderr);
+    assert.deepEqual(JSON.parse(quoted.stdout), check);
+  }
+  write("source checkout/.npmrc", registry);
+  const launcher = path.join(output, "providers/azure-artifacts/artifacts-npm-credprovider.cmd");
+  const help = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "-"], {
+    encoding: "utf8", input: `& '${launcher.replaceAll("'", "''")}' --help\n`,
+  });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /Synthetic provider --help/);
+});
+
+test.skipIf(process.platform !== "win32")("Windows setup uses checkout userconfig and rejects junction ancestors", () => {
+  const userConfig = path.join(root, "user .npmrc");
+  write("provider-input/bin/index.js", `
+    import { writeFileSync } from "node:fs";
+    if (process.env.NPM_CONFIG_USERCONFIG !== ${JSON.stringify(userConfig)}) {
+      console.error("Unexpected credential destination");
+      process.exit(2);
+    }
+    writeFileSync(process.env.NPM_CONFIG_USERCONFIG, "synthetic-auth\\n");
+  `);
+  const output = packagePlugin(root);
+  const project = path.join(root, "source checkout");
+  write("source checkout/package.json", JSON.stringify({ name: "project-intel", private: true }));
+  const registry = "registry=https://pkgs.dev.azure.com/example/_packaging/feed/npm/registry/\n";
+  const configure = (target: string) => write("source checkout/.npmrc",
+    `${registry}userconfig=${target.replaceAll("\\", "/")}\n`);
+  configure(userConfig);
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => key.toLowerCase() !== "npm_config_userconfig"));
+  const authenticate = (checkout = project) => spawnSync("powershell.exe", [
+    "-NoProfile", "-File", path.join(output, "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1"),
+    "-ProjectRoot", checkout,
+  ], { cwd: output, encoding: "utf8", env });
+  const result = authenticate();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(userConfig, "utf8"), "synthetic-auth\n");
+  assert.match(readFileSync(path.join(project, ".npmrc"), "utf8"), /userconfig=/);
+  for (const [index, target] of [project, output, path.join(output, "providers/azure-artifacts")].entries()) {
+    const junction = path.join(root, `linked-protected-${index}`);
+    symlinkSync(target, junction, "junction");
+    configure(path.join(junction, "new-credentials"));
+    const unsafe = authenticate();
+    assert.notEqual(unsafe.status, 0);
+    assert.match(unsafe.stderr, /junction ancestors/);
+    assert.equal(existsSync(path.join(target, "new-credentials")), false);
+  }
+  configure(userConfig);
+  const linkedProject = path.join(root, "linked-checkout");
+  symlinkSync(project, linkedProject, "junction");
+  const linked = authenticate(linkedProject);
+  assert.notEqual(linked.status, 0);
+  assert.match(linked.stderr, /junction ancestors/);
 });
 
 test("missing required resources preserve the previous package", () => {
@@ -263,7 +542,7 @@ test("archives and verifies a generated package with the Vite manifest", () => {
   const script = path.join(sourceRoot, "scripts/release-plugin.py");
   const directory = path.join(root, "releases");
   for (const command of ["archive", "verify"]) {
-    const result = spawnSync(python, [script, command, "--root", root, "--directory", directory, "--tag", `v${version}`],
+    const result = spawnSync(python, [script, command, "--root", root, "--directory", directory, "--tag", `v${version}`, "--platform", "win32-x64"],
       { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
     assert.equal(result.status, 0, result.stdout + result.stderr || String(result.error));
   }
@@ -273,6 +552,8 @@ test("archives and verifies a generated package with the Vite manifest", () => {
 for (const missing of [
   ".mcp.json",
   "skills/ado-auth-readiness/SKILL.md",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
   "extensions/project-intel/extension.mjs",
   "extensions/project-intel/dist/index.html",
 ]) {

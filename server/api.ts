@@ -9,11 +9,13 @@ import type { BacklogRow, ProjectsConfig, RefreshRun, ScoredItem, UserState } fr
 import { reorderItem, ReorderError, parseReorderRequest } from "./reorder.ts";
 import { DiscoveryError } from "../shared/discovery.ts";
 import type { DiscoveryService } from "./discovery.ts";
+import { PackageRegistryError, readPackageRegistry, writePackageRegistry } from "./package-registry.ts";
 
 export interface ApiContext {
   dispatch: (message: string, action: { kind: "refresh" | "draft"; projectIds?: string[]; date?: string }) => Promise<string | void>;
   playbook: string;
   discovery?: DiscoveryService;
+  sourceRoot?: string;
 }
 
 const USER_STATES = new Set<UserState>(["pinned", "snoozed", "done", "dismissed"]);
@@ -113,6 +115,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
     if (req.method === "GET" && p === "/api/overview") return sendJson(res, 200, buildOverview()), true;
     if (req.method === "GET" && p === "/api/backlog") return sendJson(res, 200, buildBacklog()), true;
     if (req.method === "GET" && p === "/api/projects") return sendJson(res, 200, { ...readConfig(), dataDir: DATA_DIR }), true;
+    if (req.method === "GET" && p === "/api/package-registry") {
+      return sendJson(res, 200, readPackageRegistry(ctx.sourceRoot)), true;
+    }
+    if (req.method === "PUT" && p === "/api/package-registry") {
+      let body: unknown;
+      try { body = await readBody<unknown>(req); }
+      catch { return sendJson(res, 400, { error: "invalid JSON" }), true; }
+      return sendJson(res, 200, writePackageRegistry(ctx.sourceRoot, body)), true;
+    }
     if (req.method === "GET" && p === "/api/refresh-settings") {
       const settings = readRefreshSettings(ctx.playbook);
       return sendJson(res, 200, { settings, nextRun: nextRefreshRun(settings), runs: readRefreshRuns(settings.historyDir) }), true;
@@ -211,7 +222,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
 
     sendJson(res, 404, { error: "unknown endpoint" });
   } catch (err) {
-    sendJson(res, err instanceof DiscoveryError ? err.status : err instanceof ReorderError || err instanceof RefreshSettingsError ? 400 : 500, { error: (err as Error).message });
+    sendJson(res, err instanceof DiscoveryError ? err.status : err instanceof ReorderError || err instanceof RefreshSettingsError || err instanceof PackageRegistryError ? 400 : 500, { error: (err as Error).message });
   }
   return true;
 }

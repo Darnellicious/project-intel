@@ -7,15 +7,64 @@
 Use Node.js 22.18 or later, npm, and Python 3. The repository's `.npmrc` selects the
 public npm registry. The lockfile pins dependency versions and integrity hashes;
 company package feeds and credentials are not required by its URLs.
+The release workflow regression tests also require Git and Bash on `PATH`.
+On Windows, install Git for Windows and add its `bin` directory (normally
+`C:\Program Files\Git\bin`) to `PATH` before running `npm test`.
+Once the source app is running, **Settings > Package registry (optional)** can
+configure an Azure Artifacts feed with a public npm upstream instead. See the
+[package registry guide](USER-GUIDE.md#configure-a-package-registry-source-checkout-only)
+for scope, authentication, and lockfile behavior. The public registry remains the
+repository default; private feed configuration is opt-in and local.
 
 ```powershell
 npm ci
 npm run typecheck
 npm run lint
 npm test
+$env:PROJECT_INTEL_NPM_PROVIDER_ROOT = 'C:\Tools\node_modules\@microsoft\artifacts-npm-credprovider'
+$env:PROJECT_INTEL_NPM_PROVIDER_PLATFORM = 'win32-x64'
 npm run package
 node scripts\verify-package.mjs
 ```
+
+The provider build input is an approved installed
+`@microsoft/artifacts-npm-credprovider@1.2.1`, with
+the selected native package at **2.0.5** resolvable from its installation:
+`@microsoft/artifacts-credprovider-win-x64`, `@microsoft/artifacts-credprovider-linux-x64`,
+or `@microsoft/artifacts-credprovider-linux-arm64`.
+Use the directory containing the npm provider's `package.json`, not its `.cmd` shim.
+`PROJECT_INTEL_NPM_PROVIDER_PLATFORM` selects `win32-x64`, `linux-x64`, or
+`linux-arm64` (default: the build host's Node.js platform/architecture).
+Cross-packaging is supported when the explicit input contains the selected native
+dependency; packaging does not execute it. Linux requires glibc, not musl/Alpine.
+The package includes the npm CLI and the complete self-contained target binary
+payload, preserving licenses/notices and recording every file's SHA-256. It omits
+the legacy wrapper/downloader, caches, credentials, and unrelated dependencies.
+Source builds must supply this explicit input; there is no
+automatic provider download or machine-wide fallback. Each bundle contains only one
+native runtime; shell/Node and PowerShell setup helpers reject mismatched platforms.
+Linux executable permissions are set during packaging and preserved in release tarballs.
+The canvas/skills otherwise retain their existing platform limitations.
+
+Release CI explicitly stages the pinned npm/native packages from Microsoft's public
+[Azure Artifacts feed](https://pkgs.dev.azure.com/artifacts-public/23934c1b-a3b5-4b70-9dd3-d1bef4cc72a0/_packaging/AzureArtifacts/npm/registry/),
+then builds all three targets; publication requires all six matching archives/checksums.
+CI uses an isolated runner-temp prefix, disables install scripts and optional dependencies,
+and explicitly selects the native package. Release cross-packaging uses npm's `--force`
+only to stage foreign-platform binaries, never to execute them or relax TLS.
+The installed plugin still never downloads providers or starts sign-in automatically.
+For a single local bundle, run the archive command normally and use
+`verify --platform linux-x64` (or the matching target) to verify only that archive.
+
+Microsoft's normal native-host installation uses the same command on Windows/Linux:
+
+```text
+npm install --global @microsoft/artifacts-npm-credprovider --registry https://pkgs.dev.azure.com/artifacts-public/23934c1b-a3b5-4b70-9dd3-d1bef4cc72a0/_packaging/AzureArtifacts/npm/registry/
+```
+
+For reproducible plugin builds, pin version `1.2.1` and its target native package at
+`2.0.5` rather than using an unpinned global install. Existing approved installations
+remain supported through `PROJECT_INTEL_NPM_PROVIDER_ROOT`.
 
 If a public registry request fails, diagnose connectivity, proxy policy, and TLS
 trust. Do not disable certificate verification or reintroduce a private registry
@@ -120,6 +169,8 @@ inventory/path/metadata contracts using the existing release verifier, and publi
 the verified files to the dedicated `plugin` branch without rebuilding them.
 It adds the source catalog at `.github/plugin/marketplace.json` with `source: "."`
 and byte-preserving `.gitattributes`. RC releases do not update this branch.
+The existing marketplace branch uses the Windows x64 archive; Linux users should
+install the matching platform-specific release archive instead.
 
 The distribution branch contains no application sources, tests, or dependencies.
 Updates are normal fast-forward commits, identical payloads are no-ops, obsolete files
@@ -184,8 +235,14 @@ RC versions are published as prereleases.
 | PR event | Never publishes |
 
 An existing complete release is verified and skipped by normal version planning.
+The immutable `v0.2.0` release retains its original archive/checksum pair and
+pre-provider inventory for planning and marketplace publication. New publication
+still requires all three platform bundles; this exception does not replace assets.
 Matching incomplete drafts or tags left before publication can be retried using their
-tagged commit. Conflicting metadata or published assets fail rather than being replaced.
+tagged commit only if it includes platform-bundle packaging. Unfinished pre-migration
+tags require a new version from current source, not a legacy two-asset publication.
+Retrying failed release jobs retains successful platforms' artifacts within that run.
+Conflicting metadata or published assets fail rather than being replaced.
 Explicit tag events require the remote tag to still exist and resolve to the checked-out
 event commit; only automatic/manual version planning can select an existing tagged commit.
 
@@ -238,7 +295,7 @@ If a failed unpublished draft has conflicting assets, inspect it and the failed 
 before explicitly deleting that draft. After workflow artifact expiry, rerun the build
 instead of assuming the previous artifact remains available.
 
-After publication, inspect Actions, download both assets, verify the checksum, and
+After publication, inspect Actions, download the matching platform archive and checksum, and
 load the extracted plugin in the intended host. Local tests do not exercise actual
 GitHub publication, provider OAuth, host invocation, or real source correctness.
 An RC is useful for a publication rehearsal but is not an automatic production-readiness

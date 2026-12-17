@@ -1,6 +1,7 @@
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { PROVIDER_DIRECTORY, providerCopies, providerManifest, validateProvider } from "./provider-package.mjs";
 
 const runtime = "extensions/project-intel";
 const resources = [
@@ -11,6 +12,8 @@ const resources = [
   "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
   "skills/ado-auth-readiness/SKILL.md",
   "skills/ado-auth-readiness/references/identity-boundaries.md",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+  "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
 ];
 const entries = [
   ...resources.map((file) => [file, file]),
@@ -120,7 +123,7 @@ export function validatePlugin(root) {
     throw new Error("The extension must use the host-provided @microsoft/copilot-sdk/extension.");
   }
   const assets = assetsIn(root, `${runtime}/dist`);
-  const allowed = new Set([...entries.map(([, file]) => file), "agency.json",
+  const allowed = new Set([...entries.map(([, file]) => file), "agency.json", ...validateProvider(root),
     ...assets.map((file) => `${runtime}/dist/${file}`)]);
   const files = filesIn(root);
   for (const file of files) {
@@ -135,10 +138,12 @@ export function validatePlugin(root) {
   return files;
 }
 
-export function packagePlugin(root) {
+export function packagePlugin(root, npmProviderRoot = process.env.PROJECT_INTEL_NPM_PROVIDER_ROOT,
+  platform = process.env.PROJECT_INTEL_NPM_PROVIDER_PLATFORM ?? `${process.platform}-${process.arch}`) {
   for (const [source] of entries) requireFile(root, source);
   const assets = assetsIn(root, "dist");
   const copies = [...entries, ...assets.map((file) => [`dist/${file}`, `${runtime}/dist/${file}`])];
+  const provider = providerCopies(root, npmProviderRoot, platform);
   if (lstatSync(path.join(root, "plugin/agency.json"), { throwIfNoEntry: false })) {
     requireFile(root, "plugin/agency.json");
     copies.push(["plugin/agency.json", "agency.json"]);
@@ -154,6 +159,16 @@ export function packagePlugin(root) {
       mkdirSync(path.dirname(target), { recursive: true });
       copyFileSync(path.join(root, source), target);
     }
+    for (const [source, destination] of provider) {
+      const target = path.join(stage, destination);
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(source, target);
+      if (destination.endsWith("/artifacts-npm-credprovider") || destination.endsWith("/bin/CredentialProvider.Microsoft")
+        || destination.endsWith("/bin/createdump")) {
+        chmodSync(target, 0o755);
+      }
+    }
+    writeFileSync(path.join(stage, PROVIDER_DIRECTORY, "manifest.json"), JSON.stringify(providerManifest(path.join(stage, PROVIDER_DIRECTORY), platform), null, 2) + "\n");
     validatePlugin(stage);
     const previous = `${stage}-previous`;
     const hadOutput = !!lstatSync(output, { throwIfNoEntry: false });

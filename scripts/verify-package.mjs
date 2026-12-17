@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { validateProvider } from "./provider-package.mjs";
 
 export function verifyPackage(root) {
+  validateProvider(root);
   const required = [
     ".claude-plugin/plugin.json",
     ".mcp.json",
@@ -12,6 +14,8 @@ export function verifyPackage(root) {
     "skills/project-intel-refresh-v2/SKILL.md",
     "skills/project-intel-refresh-v2/scripts/validate_snapshot.py",
     "skills/ado-auth-readiness/SKILL.md",
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.ps1",
+    "skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs",
     "extensions/project-intel/extension.mjs",
     "extensions/project-intel/dist/index.html",
     "extensions/project-intel/REFRESH.md",
@@ -32,7 +36,7 @@ export function verifyPackage(root) {
   );
 
   const allowedRoot = new Set([
-    ".claude-plugin", ".mcp.json", "agency.json", "README.md", "LICENSE", "skills", "extensions",
+    ".claude-plugin", ".mcp.json", "agency.json", "README.md", "LICENSE", "skills", "extensions", "providers",
   ]);
   for (const name of readdirSync(root)) {
     assert.ok(allowedRoot.has(name), `Unexpected package root entry: ${name}`);

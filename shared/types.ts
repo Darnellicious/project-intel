@@ -30,6 +30,12 @@ export interface ProjectNotes {
   text: string;
 }
 
+export interface PackageRegistryConfiguration {
+  available: boolean;
+  file: string | null;
+  registry: string | null;
+}
+
 export interface RefreshSettings {
   enabled: boolean;
   cron: string;

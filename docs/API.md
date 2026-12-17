@@ -29,6 +29,8 @@ HEAD bypasses the mutation-origin check but has no separately implemented API ro
 | GET | `/api/backlog` | `BacklogRow[]` |
 | GET | `/api/projects` | `ProjectsConfig` plus `dataDir` |
 | PUT | `/api/projects` | Saved normalized `ProjectsConfig` |
+| GET | `/api/package-registry` | `{ available: boolean, file: string \| null, registry: string \| null }` |
+| PUT | `/api/package-registry` | Same shape after saving the source checkout's `.npmrc` |
 | GET | `/api/project/{id}` | `ProjectDetail` |
 | GET | `/api/project/{id}/notes` | `{ "text": string }` |
 | PUT | `/api/project/{id}/notes` | `{ "text": string }` |
@@ -73,6 +75,15 @@ available snapshot dates, scored items, and backlog. Inactive projects can still
 read directly if they remain configured. An unknown ID returns 404.
 
 ## Configuration writes
+
+`PUT /api/package-registry` accepts only `{ "registry": "<URL>" }`. The URL must be
+the public npm registry or a credential-free HTTPS `pkgs.dev.azure.com` npm registry
+endpoint. It replaces only unscoped `registry=` entries, preserving other `.npmrc`
+settings. No packages are installed and no credentials are accepted. The path is
+fixed by the server's runtime location, not supplied by the request. GET returns
+`available: false` with null fields outside a source checkout; PUT then returns 400.
+Malformed JSON and invalid registry settings also return 400; filesystem failures
+are surfaced as errors.
 
 `PUT /api/projects` accepts the full configuration:
 

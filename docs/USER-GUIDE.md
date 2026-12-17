@@ -75,6 +75,78 @@ Keep the setup page open while reviewing: draft state is in memory, and
 server restarts lose unsaved discovery sessions. Check the project list before
 restarting a request whose save result is unknown.
 
+## Configure a package registry (source checkout only)
+
+In **Settings > Package registry (optional)**, select **Azure DevOps Artifacts** and
+paste the HTTPS npm registry URL from your feed's **Connect to feed** page. Both
+organization-scoped and project-scoped `pkgs.dev.azure.com` feed URLs are supported,
+including views such as `feed@Release`. An existing unsupported registry is shown
+without exposing its URL; select a replacement to save a supported registry.
+Configure **npmjs.com as an upstream source** in that feed to proxy public packages.
+Click **Save package registry** separately from saving tracked projects.
+
+npm remains the package manager. Saving atomically updates only the source checkout's
+`.npmrc`; it does not install dependencies, change the lockfile, modify user/global npm
+settings, or configure Copilot/MCP authentication. Existing comments, authentication
+entries, and scoped registry overrides are preserved. On Windows, saving refuses
+credential-bearing files rather than replacing their ACLs: move authentication
+settings to user-level npm configuration first. Scoped overrides can send scoped
+packages elsewhere. Environment variables and command-line flags can also override
+the registry. With npm's default `replace-registry-host=npmjs`, public npm URLs in the
+lockfile resolve through the selected feed during subsequent installs.
+If the checkout's `.npmrc` is missing, saving creates a local registry override.
+Existing quoted registry values and unquoted inline comments are recognized by
+the reader and authentication helpers.
+
+Authenticate separately using the feed's
+[npm authentication instructions](https://learn.microsoft.com/en-us/azure/devops/artifacts/npm/npmrc?view=azure-devops).
+Each platform-specific plugin includes Microsoft's MIT-licensed
+`@microsoft/artifacts-npm-credprovider` **1.2.1**, its self-contained native provider
+**2.0.5**, and license/third-party notices under `providers\azure-artifacts`.
+Windows x64 and glibc Linux x64/ARM64 bundles use the matching native runtime.
+This is the newer `artifacts-npm-credprovider` (`.cmd` on Windows), not `vsts-npm-auth`.
+No global provider installation, runtime provider download, or separate .NET runtime
+is needed. Invoke setup explicitly:
+
+```powershell
+# Run from the repository root or the extracted plugin root.
+powershell -NoProfile -File .\skills\ado-auth-readiness\scripts\Setup-AzureArtifactsNpm.ps1 -ProjectRoot 'C:\Source\project-intel'
+```
+
+On Linux:
+
+```bash
+node skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs --project-root "$HOME/source/project-intel"
+```
+
+Add `--check-only` for an offline bundle check. Install the distro-specific
+[MSAL prerequisites](https://learn.microsoft.com/entra/msal/dotnet/acquiring-tokens/desktop-mobile/linux-dotnet-sdk)
+and configure a working Secret Service keyring first; without them token caches
+may be **unencrypted** and sign-in can fail. The helper does not install system
+libraries or configure secure storage. Alpine/musl requires Microsoft's separately
+managed portable `@microsoft/artifacts-credprovider` and .NET 8, not these native bundles.
+
+This verifies the bundled file hashes, then invokes its sign-in flow. It does not
+change the project's selected registry or write credentials into the plugin.
+Windows setup resolves npm's user configuration from the checkout, even when invoked
+from an extracted plugin, and refuses symbolic links or junction ancestors in the
+credential destination or protected roots. Use ordinary directories for those paths.
+Add `-CheckOnly` to check provider presence/integrity and platform support without
+signing in. The script never downloads packages and fails if the bundle is incomplete.
+From source, package the plugin with the explicit provider input first; the setup
+script uses that generated package. The app itself remains usable without signing in.
+The plugin never runs setup automatically. See the bundled
+[authentication skill](../skills/ado-auth-readiness/SKILL.md#azure-artifacts-npm-setup-explicit-opt-in)
+for reuse and platform limitations.
+
+Keep credentials in user-level configuration, not in this form or version control.
+Do not commit a private feed URL unless that is intended for all contributors.
+Select **Public npm (default)** and save to restore the public registry.
+
+Prebuilt plugins do not install npm packages and show this section as unavailable.
+The source checkout must already be installed and running to use these settings;
+this is not a bootstrap mechanism for the first `npm ci`.
+
 ## Refresh a project
 
 ### Configure refresh automation

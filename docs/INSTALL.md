@@ -60,16 +60,19 @@ Use a canvas-capable host and complete the authentication steps below.
 
 Download the archive and checksum from
 [GitHub Releases](https://github.com/Darnellicious/project-intel/releases).
-The assets are named `project-intel-v<version>.tar.gz` and
-`project-intel-v<version>.tar.gz.sha256`.
+The assets are named `project-intel-v<version>-<platform>.tar.gz` and
+`project-intel-v<version>-<platform>.tar.gz.sha256`, where platform is `win32-x64`,
+`linux-x64`, or `linux-arm64`. Match the Node.js runtime's platform/architecture.
+Linux bundles require glibc; Alpine/musl is not supported. The existing marketplace
+branch carries the Windows x64 payload; use a release archive on Linux.
 
 The following PowerShell example uses a sample version. Substitute a version that
 actually exists:
 
 ```powershell
 $tag = 'v0.1.0'
-gh release download $tag --repo Darnellicious/project-intel --pattern "project-intel-$tag.tar.gz*"
-$archive = "project-intel-$tag.tar.gz"
+gh release download $tag --repo Darnellicious/project-intel --pattern "project-intel-$tag-win32-x64.tar.gz*"
+$archive = "project-intel-$tag-win32-x64.tar.gz"
 $expected = (Get-Content "$archive.sha256" -Raw).Trim().Split(' ')[0]
 $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { throw 'Release checksum mismatch' }
@@ -89,9 +92,20 @@ skills/
 extensions/project-intel/extension.mjs
 extensions/project-intel/dist/
 extensions/project-intel/REFRESH.md
+providers/azure-artifacts/
 README.md
 LICENSE
 ```
+
+The provider directory contains Microsoft's npm credential provider and its
+self-contained target runtime, including licenses/notices and a hashed inventory.
+On Linux, preserve executable permissions when extracting. Use
+`node skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs --project-root <absolute-checkout>`
+for explicit npm sign-in. Follow Microsoft's Linux/WSL native-library and keyring
+prerequisites: missing secure storage can leave provider token caches unencrypted.
+It is not a global installation and is not invoked during plugin installation.
+Use the optional [package registry setup](USER-GUIDE.md#configure-a-package-registry-source-checkout-only)
+only when authenticating npm for a source checkout.
 
 Move the extracted plugin to a permanent directory before installing it. Preserve
 hidden files. Choose one supported loading method:
