@@ -68,6 +68,10 @@ This example is synthetic:
       "channels": ["Sample updates"],
       "people": ["Sample User"],
       "adoHints": "",
+      "slackChannels": [],
+      "githubRepos": ["sample-org/sample-repo"],
+      "githubIssues": true,
+      "githubDiscussions": false,
       "lookbackDays": 14,
       "color": "#2563eb",
       "active": true
@@ -78,7 +82,11 @@ This example is synthetic:
 
 `id`, `name`, `keywords`, `channels`, and `active` form the basic project shape.
 Description, people, ADO hints, lookback, and color are optional in the shared model;
-the store fills common defaults. Duplicate IDs submitted in one configuration write
+the store fills common defaults. The optional sources default to off: `slackChannels` and
+`githubRepos` become empty lists and `githubIssues`/`githubDiscussions` become `false`.
+GitHub is read only when a project has at least one valid `owner/name` repository and one
+of the two flags is `true`; Slack is read only when `slackChannels` is nonempty. The store
+shortens github.com repository URLs to `owner/name` and drops blank or duplicate entries. Duplicate IDs submitted in one configuration write
 are suffixed with `-x` until unique.
 
 Use stable, simple, URL/path-safe IDs without separators or colons. The current
@@ -199,7 +207,8 @@ optional TypeScript properties:
 Item kinds: `action`, `decision`, `risk`, `question`, `milestone`, `update`.
 Statuses: `open`, `in-progress`, `blocked`, `done`.
 Priorities: `P0`, `P1`, `P2`.
-Source types: `email`, `chat`, `channel`, `meeting`, `document`, `workitem`, `other`.
+Source types: `email`, `chat`, `channel`, `meeting`, `document`, `workitem`, `issue`, `discussion`, `other`.
+GitHub issues use `issue`, GitHub discussions use `discussion`, and Slack messages use `channel`.
 Backlog types: `Epic`, `Feature`, `User Story`, `Task`, `Bug`.
 
 Do not add unsupported fields for coverage. Describe missing coverage in health reason

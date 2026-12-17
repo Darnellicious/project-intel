@@ -37,6 +37,30 @@ class ValidateOptionalItemTextTests(unittest.TestCase):
         self.assertIn("Item detail must be a string when present", report["errors"])
 
 
+class SourceTypeTests(unittest.TestCase):
+    def test_github_issue_and_discussion_sources_are_valid(self):
+        for source_type, url in (
+            ("issue", "https://github.com/octo/app/issues/1"),
+            ("discussion", "https://github.com/octo/app/discussions/2"),
+        ):
+            candidate = snapshot({})
+            candidate["sources"] = [{"id": "s", "title": "GitHub", "type": source_type, "url": url}]
+            report = validate(candidate, "p")
+            self.assertNotIn("Invalid source type", report["errors"], source_type)
+
+    def test_unknown_source_type_is_still_rejected(self):
+        candidate = snapshot({})
+        candidate["sources"] = [{"id": "s", "title": "Pull request", "type": "pullrequest"}]
+        self.assertIn("Invalid source type", validate(candidate, "p")["errors"])
+
+    def test_artifact_merge_accepts_github_sources(self):
+        candidate = snapshot({})
+        candidate["sources"] = [{"id": "s", "title": "Issue", "type": "issue", "url": "https://github.com/octo/app/issues/1"}]
+        candidate["artifacts"] = [{"title": "Spec", "url": "https://example.org/spec", "sourceIds": ["s"]}]
+        merged = merge(candidate)
+        self.assertEqual(merged["artifacts"][0]["discoveries"][0]["source"]["type"], "issue")
+
+
 class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.previous = snapshot({"status": "open", "priority": "P1"})

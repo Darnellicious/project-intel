@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { CronExpressionParser } from "cron-parser";
+import { normalizeGithubRepo } from "../shared/sources.ts";
 import type { ItemOverride, Priority, Project, ProjectsConfig, RefreshRun, RefreshSettings, Snapshot, StateFile, UserState } from "../shared/types.ts";
 
 export const DATA_DIR =
@@ -90,6 +91,15 @@ export function readConfig(): ProjectsConfig {
   return cfg;
 }
 
+function cleanList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry === "string" && entry.trim()) seen.add(entry.trim());
+  }
+  return [...seen];
+}
+
 function normalizeProject(p: Partial<Project>, i: number): Project {
   return {
     id: p.id || slugify(p.name ?? `project-${i}`),
@@ -99,6 +109,10 @@ function normalizeProject(p: Partial<Project>, i: number): Project {
     channels: p.channels ?? [],
     people: p.people ?? [],
     adoHints: p.adoHints,
+    slackChannels: cleanList(p.slackChannels),
+    githubRepos: [...new Set(cleanList(p.githubRepos).map((repo) => normalizeGithubRepo(repo) ?? repo))],
+    githubIssues: p.githubIssues === true,
+    githubDiscussions: p.githubDiscussions === true,
     lookbackDays: p.lookbackDays ?? 14,
     color: p.color ?? PALETTE[i % PALETTE.length],
     active: p.active ?? true,

@@ -205,7 +205,7 @@ function EmptyState({ hasProjects }: { hasProjects: boolean }) {
       {hasProjects ? (
         <>
           <p className="max-w-md text-sm text-muted">
-            Refresh asks Copilot to mine your email, Teams chats &amp; channels, meetings, SharePoint and ADO for each project,
+            Refresh asks Copilot to mine your email, Teams chats &amp; channels, meetings, SharePoint and ADO (plus any GitHub issues, discussions or Slack channels you turn on) for each project,
             then writes a snapshot this dashboard prioritizes.
           </p>
           <button

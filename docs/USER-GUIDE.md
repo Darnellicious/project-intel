@@ -31,8 +31,19 @@ Comma-separated fields commit their edited list when focus leaves the input.
 | Key people | People to include in collection context |
 | Lookback days | Normal discovery window; defaults to 14, with a UI range of 1-90 |
 | ADO hints | Organization/project/area/tags/query context for related work items |
+| Slack channels | Optional. Slack channels read like Teams channels; needs a Slack MCP connection (see [Installation](INSTALL.md#optional-slack)) |
+| GitHub repositories | Optional. `owner/name` repositories (a github.com URL is accepted and shortened) |
+| Look through GitHub: Issues / Discussions | Optional, off by default. Reads issues and/or discussions in the listed repositories |
 | Color | Visual project identification |
 | Active | Inclusion in the main dashboard, global backlog, and refresh target selection |
+
+GitHub and Slack are optional extra sources beside Microsoft 365 and Azure DevOps. A project
+that leaves them empty refreshes exactly as before. GitHub sources need both a repository and at
+least one of **Issues** or **Discussions** ticked; the settings page warns when one is missing.
+Refresh only reads from GitHub and Slack: it never comments, replies, labels, or reacts. If a
+configured source is not connected, the refresh reports the gap and keeps the other evidence.
+Snapshot citations show GitHub issues and discussions with their own icons; Slack messages
+appear as channel sources.
 
 A manually entered project receives an ID derived from its name when saved. Existing IDs persist
 through normal renames. Keep them stable: snapshots, notes, and triage use IDs rather

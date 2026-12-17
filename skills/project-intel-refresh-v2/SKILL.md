@@ -18,7 +18,8 @@ before executing. No Agency catalog or development checkout is required. Do not 
 installation paths, copy the playbook, or recursively invoke this wrapper.
 
 Use the host's authorized WorkIQ read tools for the playbook's M365 fallback and read-only
-ADO tools for work-item context. Discover their actual schemas before calling them; do not
+ADO tools for work-item context. When a project turns on GitHub issues or discussions, or lists
+Slack channels, also use the GitHub or Slack MCP read tools for those sources only. Discover their actual schemas before calling them; do not
 assume tool names or signatures. The external `workiq` skill is an optional helper, not a
 prerequisite. Use the bundled `ado-auth-readiness` when authentication blocks those paths.
 If the playbook, data location, Python, or required source tools are unavailable, report
@@ -38,10 +39,11 @@ Check whether the preferred script supports each exact project ID. An ID in the 
 
 Run the current playbook's preferred collector once for supported projects. Wait for its completion within documented limits; do not dispatch duplicate long-running collectors. Record source family, query/window, completion, errors, and output freshness in conversation/session context.
 
-Use authorized read-only fallbacks for missing coverage. After one narrower retry for a failing source, preserve explicit partial coverage and proceed with the evidence available. Never send messages, create/update work items, or broaden cloud permissions during collection.
+Use authorized read-only fallbacks for missing coverage. After one narrower retry for a failing source, preserve explicit partial coverage and proceed with the evidence available. Never send messages, create/update work items, issues, or discussions, or broaden cloud permissions during collection. An optional GitHub or Slack source that is not connected is a reported coverage gap, not a failed refresh, when other sources provided evidence.
 
 Independently of discovery and its lookback, follow the playbook's reconciliation step for previous
-items: recheck linked Teams threads, PRs, and ADO work items, including done actions that may reopen.
+items: recheck linked Teams and Slack threads, GitHub issues and discussions, PRs, and ADO work items,
+including done actions that may reopen.
 Use configured identity and aliases for Teams replies; distinguish a fulfilled request from an
 acknowledgement or partial answer, a merge from unmerged closure, and a process-aware terminal
 work-item outcome from cancellation or partial work. Retain the prior status when evidence is

@@ -6,6 +6,7 @@ import { useConfig, usePackageRegistry, useRefresh, useRefreshSettings, useSaveC
 import { useToast } from "../components/Toast";
 import { ProjectDiscovery } from "../components/ProjectDiscovery";
 import { appendDiscoveredProject } from "../../shared/discovery";
+import { normalizeGithubRepo } from "../../shared/sources";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
 
@@ -103,6 +104,25 @@ function Settings() {
           <Field label="ADO hints (org/project/area path/tags/query)" wide>
             <input className="field" value={p.adoHints ?? ""} onChange={(e) => update(i, { adoHints: e.target.value })} />
           </Field>
+          <Field label="Slack channels (comma-separated; optional, needs a Slack connection)">
+            <CommaSeparatedInput value={p.slackChannels ?? []} onCommit={(slackChannels) => update(i, { slackChannels })} />
+          </Field>
+          <Field label="GitHub repositories (owner/name, comma-separated; optional)">
+            <CommaSeparatedInput
+              value={p.githubRepos ?? []}
+              onCommit={(githubRepos) => update(i, { githubRepos: githubRepos.map((repo) => normalizeGithubRepo(repo) ?? repo) })}
+            />
+          </Field>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-muted md:col-span-2">
+            <span>Look through GitHub:</span>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={p.githubIssues === true} onChange={(e) => update(i, { githubIssues: e.target.checked })} /> Issues
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={p.githubDiscussions === true} onChange={(e) => update(i, { githubDiscussions: e.target.checked })} /> Discussions
+            </label>
+            {githubWarning(p) && <span className="text-amber-600">{githubWarning(p)}</span>}
+          </div>
           {p.id && <div className="text-[11px] text-muted md:col-span-2">id: {p.id}</div>}
         </div>
       ))}
@@ -273,6 +293,15 @@ function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (
       }}
     />
   );
+}
+
+function githubWarning(p: Project): string | null {
+  const repos = p.githubRepos ?? [];
+  const invalid = repos.filter((repo) => normalizeGithubRepo(repo) === null);
+  if (invalid.length) return `Not a GitHub repository (use owner/name): ${invalid.join(", ")}`;
+  if ((p.githubIssues || p.githubDiscussions) && !repos.length) return "Add at least one repository to look through.";
+  if (repos.length && !p.githubIssues && !p.githubDiscussions) return "Tick Issues or Discussions to use these repositories.";
+  return null;
 }
 
 function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {

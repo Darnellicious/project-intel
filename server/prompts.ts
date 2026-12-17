@@ -1,7 +1,20 @@
-// Chat prompts the canvas dispatches into the session. The agent does the M365/ADO work.
+// Chat prompts the canvas dispatches into the session. The agent does the M365/ADO/GitHub/Slack work.
 import path from "node:path";
+import { githubScope, slackChannels } from "../shared/sources.ts";
 import type { BacklogRow, Project, RefreshSettings, ScoredItem } from "../shared/types.ts";
 import { DATA_DIR, latestSnapshots, readRefreshSettings, snapshotPath, today } from "./store.ts";
+
+function githubLine(p: Project): string {
+  const scope = githubScope(p);
+  if (!scope) return "";
+  const kinds = [scope.issues ? "issues" : "", scope.discussions ? "discussions" : ""].filter(Boolean).join(" and ");
+  return `  - GitHub ${kinds}: ${scope.repos.join(", ")}`;
+}
+
+function slackLine(p: Project): string {
+  const channels = slackChannels(p);
+  return channels.length ? `  - Slack channels: ${channels.join(", ")}` : "";
+}
 
 export function refreshPrompt(projects: Project[], playbook: string, date = today(), settings: RefreshSettings = readRefreshSettings(playbook)): string {
   const lines = projects.map((p) => {
@@ -11,6 +24,8 @@ export function refreshPrompt(projects: Project[], playbook: string, date = toda
       `- **${p.name}** (id \`${p.id}\`)`,
       `  - keywords: ${p.keywords.join(", ") || "(none)"}; channels: ${p.channels.join(", ") || "(none)"}; people: ${(p.people ?? []).join(", ") || "(none)"}; lookback: ${p.lookbackDays ?? 14}d`,
       p.adoHints ? `  - ADO hints: ${p.adoHints}` : "",
+      githubLine(p),
+      slackLine(p),
       `  - write: \`${snapshotPath(p.id, date)}\``,
       prev ? `  - previous snapshot: \`${snapshotPath(p.id, prev)}\`` : `  - previous snapshot: none (first run)`,
     ]
@@ -28,6 +43,9 @@ export function refreshPrompt(projects: Project[], playbook: string, date = toda
     ...lines,
     ``,
     `Reconcile previous items against their linked Teams threads, PRs, and ADO work items beyond the discovery lookback, using the configured me.name and me.aliases. Preserve IDs and user state, cite status transitions, and report unavailable or ambiguous evidence as described in the playbook.`,
+    projects.some((p) => githubScope(p) || slackChannels(p).length)
+      ? `Also reconcile items linked to GitHub issues, GitHub discussions, and Slack threads for projects that configure those sources. Use only read tools for them.`
+      : "",
     `Read-only: do not send messages or modify external systems or state.json. Keep chat output brief.`,
   ].join("\n");
 }
@@ -48,7 +66,7 @@ export function followUpPrompt(item: ScoredItem): string {
     `- Sources:`,
     srcList(item.sources),
     ``,
-    `Use available authorized WorkIQ read tools to check the latest on this thread; the workiq skill is optional. If source tools are unavailable, report that explicitly rather than claiming current evidence. Then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review — do not send anything.`,
+    `Use the available authorized read tools that match the sources (WorkIQ for Microsoft 365, GitHub for issues and discussions, Slack for Slack threads) to check the latest on this thread; the workiq skill is optional. If source tools are unavailable, report that explicitly rather than claiming current evidence. Then draft a concise follow-up message (and suggest who to send it to and via which channel). Load the drafting-voice skill if available. Present the draft inline for me to review — do not send anything.`,
   ]
     .filter((l) => l !== "")
     .join("\n");

@@ -157,8 +157,53 @@ Provider permissions and host approvals still apply. Refreshes are instructed to
 read only; enabling a tool is not authorization to send messages or modify work items.
 Avoid duplicate server definitions if your host already supplies a connection.
 
+### Optional: GitHub issues and discussions
+
+Nothing extra is bundled or installed for GitHub. Copilot CLI has a built-in GitHub MCP
+server (`github-mcp-server`) that signs in with your Copilot account, so `copilot login`
+is enough for repositories that account can read. Turn the source on per project in
+**Settings** by listing repositories and ticking **Issues**, **Discussions**, or both.
+
+- Issues use the built-in server's default `issues` toolset.
+- Discussions need its `discussions` toolset. The standalone app adds it automatically
+  (`--add-github-mcp-toolset discussions`) only when a project turns discussions on. In a
+  canvas host, start the session with that flag, or the refresh reports discussions as a
+  coverage gap.
+- The standalone app approves only these read tools: `issue_read`, `list_issues`,
+  `search_issues`, `list_discussions`, `get_discussion`, `get_discussion_comments`, and
+  `list_discussion_categories`.
+
+If your host runs without built-in MCP servers, configure a GitHub MCP server through the
+host's MCP settings instead and keep its token out of this repository.
+
+### Optional: Slack
+
+Slack is not bundled, because Slack's MCP server only accepts OAuth clients that you
+register yourself. Projects that leave **Slack channels** empty never use it.
+
+1. Create an internal Slack app (or have a workspace admin create one), turn on its
+   **Model Context Protocol (MCP) Server** feature, add `http://localhost` and
+   `http://127.0.0.1` redirect URLs, and grant read scopes such as `search:read.public`,
+   `channels:history`, `groups:history`, `channels:read`, and `users:read`. A workspace
+   admin must approve the app.
+2. In Copilot CLI, add an HTTP MCP server named **`slack`** at `https://mcp.slack.com/mcp`
+   (for example with `/mcp add`, saved to `~/.copilot/mcp-config.json`), and supply the
+   app's client ID and secret through the host's supported OAuth settings. The name
+   matters: the standalone app approves Slack's read tools under `slack`.
+3. Sign in through `/mcp`, then list channels such as `#launch` on the project in
+   **Settings**.
+
+The standalone app approves only Slack read tools (`slack_search_public`,
+`slack_search_public_and_private`, `slack_search_channels`, `slack_search_users`,
+`slack_read_channel`, `slack_read_thread`, `slack_read_user_profile`). Slack's server also
+offers send and edit tools; refreshes never use them. If your host cannot supply a
+pre-registered OAuth client and secret, it cannot connect to Slack's server yet, and
+refreshes report Slack as a coverage gap. Never commit the client secret or a token.
+
 Provider references:
 
+- [GitHub MCP server in Copilot CLI](https://github.com/github/github-mcp-server/blob/main/docs/installation-guides/install-copilot-cli.md)
+- [Slack MCP server](https://docs.slack.dev/ai/slack-mcp-server/) and [connecting other harnesses](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses)
 - [WorkIQ hosted MCP configuration](https://github.com/microsoft/work-iq/tree/main/plugins/workiq#hosted-mcp-configuration)
 - [Azure DevOps remote MCP server](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server)
 - [Copilot CLI MCP configuration](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)

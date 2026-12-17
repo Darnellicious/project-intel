@@ -1,6 +1,6 @@
 # Project Intel
 
-Project Intel is a plugin for gathering project activity and prioritizing actions, risks, decisions, and backlog candidates across Microsoft 365 and Azure DevOps.
+Project Intel is a plugin for gathering project activity and prioritizing actions, risks, decisions, and backlog candidates across Microsoft 365 and Azure DevOps, with optional GitHub issues, GitHub discussions, and Slack channels.
 
 ## Documentation
 
@@ -138,6 +138,11 @@ verification. If the host already supplies either server, avoid duplicate connec
 Installing this plugin or discovering a server does not prove authentication or source
 access. An SDK-owned session may have a different plugin and MCP configuration; verify
 its connections separately.
+
+GitHub issues and discussions use Copilot CLI's built-in GitHub MCP server, so they need no
+extra connection. Slack is optional and not bundled: it needs your own Slack app and an MCP
+server named `slack` in your Copilot configuration. Both are off until a project turns them on;
+see [optional sources](https://github.com/Darnellicious/project-intel/blob/main/docs/INSTALL.md#optional-github-issues-and-discussions).
 
 Provider documentation: [WorkIQ hosted MCP](https://github.com/microsoft/work-iq/tree/main/plugins/workiq#hosted-mcp-configuration) and [Azure DevOps remote MCP](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server).
 

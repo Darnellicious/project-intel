@@ -2,10 +2,52 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DATA_DIR, readRefreshSettings, snapshotDates, snapshotPath, today } from "./store.ts";
+import { DATA_DIR, readConfig, readRefreshSettings, snapshotDates, snapshotPath, today } from "./store.ts";
 import type { ApiContext } from "./api.ts";
+import { githubScope, slackChannels } from "../shared/sources.ts";
+import type { Project } from "../shared/types.ts";
 
 const SUCCESS = "PROJECT_INTEL_REFRESH_OK";
+
+const BASE_TOOLS = ["read", "write", "workiq(retrieve)", "workiq(ask)", "workiq(list_agents)", "ado(wit_work_item)", "ado(search_workitem)", "ado(wit_query)"];
+/** Read tools of the GitHub MCP server that is built into Copilot CLI. */
+export const GITHUB_ISSUE_TOOLS = ["issue_read", "list_issues", "search_issues"];
+export const GITHUB_DISCUSSION_TOOLS = ["list_discussions", "get_discussion", "get_discussion_comments", "list_discussion_categories"];
+/** Read tools of Slack's MCP server, which the user adds to Copilot CLI under the name `slack`. */
+export const SLACK_READ_TOOLS = [
+  "slack_search_public", "slack_search_public_and_private", "slack_search_channels", "slack_search_users",
+  "slack_read_channel", "slack_read_thread", "slack_read_user_profile",
+];
+
+/**
+ * Extra Copilot CLI arguments for the optional GitHub and Slack sources. Nothing is added unless one of
+ * the given projects turns a source on, so existing Microsoft 365 and Azure DevOps setups run unchanged.
+ * Only read tools are approved; write tools on these servers stay unapproved.
+ */
+export function sourceToolArgs(projects: Project[]): { allow: string[]; args: string[] } {
+  const scopes = projects.map(githubScope);
+  const issues = scopes.some((scope) => scope?.issues);
+  const discussions = scopes.some((scope) => scope?.discussions);
+  const slack = projects.some((project) => slackChannels(project).length > 0);
+  return {
+    allow: [
+      ...(issues ? GITHUB_ISSUE_TOOLS : []).map((tool) => `github-mcp-server(${tool})`),
+      ...(discussions ? GITHUB_DISCUSSION_TOOLS : []).map((tool) => `github-mcp-server(${tool})`),
+      ...(slack ? SLACK_READ_TOOLS : []).map((tool) => `slack(${tool})`),
+    ],
+    args: discussions ? ["--add-github-mcp-toolset", "discussions"] : [],
+  };
+}
+
+export function copilotArgs(prompt: string, projects: Project[], dirs: string[]): string[] {
+  const sources = sourceToolArgs(projects);
+  return [
+    "-p", prompt, "-s", "--no-ask-user",
+    `--allow-tool=${[...BASE_TOOLS, ...sources.allow].join(",")}`,
+    ...sources.args,
+    ...dirs.map((dir) => `--add-dir=${dir}`),
+  ];
+}
 
 export function copilotCommand(): { executable: string; args: string[] } {
   if (process.platform !== "win32") return { executable: "copilot", args: [] };
@@ -24,18 +66,16 @@ export function copilotCommand(): { executable: string; args: string[] } {
   throw new Error("Copilot CLI not found. Install and sign in to Copilot CLI.");
 }
 
-function runCopilot(root: string, prompt: string, signal: AbortSignal): Promise<string> {
+function runCopilot(root: string, prompt: string, signal: AbortSignal, projects: Project[] = []): Promise<string> {
   return new Promise((resolve, reject) => {
     const command = copilotCommand();
     const settings = readRefreshSettings(path.join(root, "REFRESH.md"));
     execFile(command.executable, [
       ...command.args,
-      "-p", prompt, "-s", "--no-ask-user",
-      "--allow-tool=read,write,workiq(retrieve),workiq(ask),workiq(list_agents),ado(wit_work_item),ado(search_workitem),ado(wit_query)", `--add-dir=${DATA_DIR}`,
-      `--add-dir=${settings.historyDir}`, `--add-dir=${path.dirname(settings.refreshFile)}`,
+      ...copilotArgs(prompt, projects, [DATA_DIR, settings.historyDir, path.dirname(settings.refreshFile)]),
     ], { cwd: root, signal, timeout: 30 * 60_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
-        reject(new Error(`Copilot CLI agent failed. Install and sign in to Copilot CLI, then check its WorkIQ/ADO MCP authentication and permissions. ${stderr.trim() || err.message}`));
+        reject(new Error(`Copilot CLI agent failed. Install and sign in to Copilot CLI, then check its WorkIQ/ADO (and any configured GitHub/Slack) MCP authentication and permissions. ${stderr.trim() || err.message}`));
       } else resolve(stdout.trim());
     });
   });
@@ -86,7 +126,9 @@ export function createStandaloneAgent(root: string, run = runCopilot) {
     }
     try {
       for (const { file } of snapshots) mkdirSync(path.dirname(file), { recursive: true });
-      const output = await run(root, prompt, controller.signal);
+      const active = readConfig().projects.filter((project) => project.active);
+      const projects = ids.length ? active.filter((project) => ids.includes(project.id)) : active;
+      const output = await run(root, prompt, controller.signal, projects);
       if (!output) throw new Error("Copilot CLI returned no response. Check its authentication and MCP connections.");
       if (action.kind === "refresh") {
         if (!output.split(/\r?\n/).some((line) => line.trim() === SUCCESS)) {
