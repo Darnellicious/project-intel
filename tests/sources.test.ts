@@ -10,7 +10,7 @@ process.env.PROJECT_INTEL_DATA = dir;
 const { githubScope, normalizeGithubRepo, slackChannels } = await import("../shared/sources.ts");
 const { readConfig, writeConfig } = await import("../server/store.ts");
 const { refreshPrompt, followUpPrompt } = await import("../server/prompts.ts");
-const { sourceToolArgs, copilotArgs } = await import("../server/standalone-agent.ts");
+const { sourceToolArgs, copilotArgs, sourceProjects, createStandaloneAgent } = await import("../server/standalone-agent.ts");
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -20,6 +20,9 @@ test("GitHub repositories accept owner/name or a github.com URL", () => {
   assert.equal(normalizeGithubRepo("octo-org/hello.world"), "octo-org/hello.world");
   assert.equal(normalizeGithubRepo(" https://github.com/octo-org/hello/issues/4 "), "octo-org/hello");
   assert.equal(normalizeGithubRepo("github.com/octo-org/hello.git"), "octo-org/hello");
+  assert.equal(normalizeGithubRepo("https://github.com/octo/app.git/"), "octo/app");
+  assert.equal(normalizeGithubRepo("https://github.com/octo/app.git?ref=main"), "octo/app");
+  assert.equal(normalizeGithubRepo("octo/app.git/"), "octo/app");
   for (const invalid of ["octo-org", "octo/../etc", "https://example.com/a/b", "-bad/name", "a/b/c", ""]) {
     assert.equal(normalizeGithubRepo(invalid), null, invalid);
   }
@@ -92,4 +95,27 @@ test("standalone CLI arguments are unchanged unless a project turns on GitHub or
   assert.ok(all.allow.includes("github-mcp-server(get_discussion_comments)"));
   assert.ok(all.allow.includes("slack(slack_read_thread)"));
   assert.ok(!all.allow.some((tool) => /send|write|update|create|delete|add_/.test(tool)), "only read tools are approved");
+});
+
+test("drafts read the item's own project, even when it is inactive", async () => {
+  const github = { githubRepos: ["octo/app"], githubDiscussions: true };
+  writeConfig({ me: { name: "", aliases: [] }, projects: [
+    { ...base, id: "on", name: "On", active: true },
+    { ...base, id: "off", name: "Off", active: false, ...github },
+  ] });
+  assert.deepEqual(sourceProjects({ kind: "draft", projectIds: ["off"] }).map((p) => p.id), ["off"]);
+  assert.deepEqual(sourceProjects({ kind: "draft" }).map((p) => p.id), []);
+  assert.deepEqual(sourceProjects({ kind: "refresh" }).map((p) => p.id), ["on"]);
+  assert.deepEqual(sourceProjects({ kind: "refresh", projectIds: ["on", "off"] }).map((p) => p.id), ["on"]);
+
+  const seen: string[][] = [];
+  const agent = createStandaloneAgent(dir, async (_root, _prompt, _signal, projects = []) => {
+    seen.push(projects.map((p) => p.id));
+    return "draft";
+  });
+  assert.equal(await agent.dispatch("draft", { kind: "draft", projectIds: ["off"] }), "draft");
+  assert.deepEqual(seen, [["off"]]);
+  assert.ok(sourceToolArgs(sourceProjects({ kind: "draft", projectIds: ["off"] })).args.includes("discussions"));
+  await assert.rejects(agent.dispatch("refresh", { kind: "refresh", projectIds: ["on"] }), /Refresh did not complete/);
+  assert.deepEqual(seen, [["off"], ["on"]]);
 });

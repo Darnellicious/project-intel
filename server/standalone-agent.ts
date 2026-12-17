@@ -49,6 +49,18 @@ export function copilotArgs(prompt: string, projects: Project[], dirs: string[])
   ];
 }
 
+/**
+ * Projects whose optional sources a dispatch may read. A refresh covers its requested active projects
+ * (all active ones when none are named); a draft covers its item's project, even if that project is inactive.
+ */
+export function sourceProjects(action: { kind: "refresh" | "draft"; projectIds?: string[] }): Project[] {
+  const projects = readConfig().projects;
+  const ids = action.projectIds ?? [];
+  if (action.kind === "draft") return projects.filter((project) => ids.includes(project.id));
+  const active = projects.filter((project) => project.active);
+  return ids.length ? active.filter((project) => ids.includes(project.id)) : active;
+}
+
 export function copilotCommand(): { executable: string; args: string[] } {
   if (process.platform !== "win32") return { executable: "copilot", args: [] };
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
@@ -126,8 +138,7 @@ export function createStandaloneAgent(root: string, run = runCopilot) {
     }
     try {
       for (const { file } of snapshots) mkdirSync(path.dirname(file), { recursive: true });
-      const active = readConfig().projects.filter((project) => project.active);
-      const projects = ids.length ? active.filter((project) => ids.includes(project.id)) : active;
+      const projects = sourceProjects(action);
       const output = await run(root, prompt, controller.signal, projects);
       if (!output) throw new Error("Copilot CLI returned no response. Check its authentication and MCP connections.");
       if (action.kind === "refresh") {
