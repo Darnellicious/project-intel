@@ -382,10 +382,13 @@ function RefreshAutomationSettings() {
 }
 
 function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (values: string[]) => void }) {
-  const [text, setText] = useState(value.join(", "));
+  // Sync on the joined text, not the array: callers pass a fresh [] fallback on each
+  // render, and resetting on identity would erase what the user is typing.
+  const joined = value.join(", ");
+  const [text, setText] = useState(joined);
 
-  useEffect(() => setText(value.join(", ")), [value]);
-  usePendingDraft(list(text).join(", ") !== value.join(", "));
+  useEffect(() => setText(joined), [joined]);
+  usePendingDraft(list(text).join(", ") !== joined);
 
   return (
     <input
