@@ -47,6 +47,7 @@ test("API failures carry their status and a plain-language message", async () =>
   const offline = await req("GET", "/api/projects").catch((e: unknown) => e);
   assert.ok(offline instanceof ApiError);
   assert.equal(offline.status, 0);
+  assert.match(offline.message, /^Can't reach the Project Intel server\..*\(Failed to fetch\)$/);
 
   vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status: 500 }));
   const failed = await req("GET", "/api/projects").catch((e: unknown) => e);

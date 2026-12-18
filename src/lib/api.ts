@@ -29,8 +29,10 @@ export async function req<T>(method: string, path: string, body?: unknown): Prom
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
-    throw new ApiError(statusMessage(0), 0);
+  } catch (error) {
+    // Keep the browser's own reason at the end, so the detail isn't lost.
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    throw new ApiError(`${statusMessage(0)}${detail}`, 0);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError((data as { error?: string }).error || statusMessage(res.status), res.status);
