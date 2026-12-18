@@ -467,25 +467,38 @@ test("validating an extracted package rejects injected files and modified MCP pe
   const config = JSON.parse(readFileSync(path.join(output, ".mcp.json"), "utf8"));
   config.mcpServers.ado.headers["X-MCP-Readonly"] = "invalid";
   writeFileSync(path.join(output, ".mcp.json"), JSON.stringify(config));
-  assert.throws(() => validatePlugin(output), /Invalid hosted WorkIQ or ADO/);
+  assert.throws(() => validatePlugin(output), /Invalid hosted WorkIQ, ADO, or GitHub/);
 });
 
 test("packaging rejects credential-bearing MCP settings and unsupported SDK imports", () => {
   const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
   config.mcpServers.ado.headers.Authorization = "Bearer synthetic-test-value";
   write(".mcp.json", JSON.stringify(config));
-  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or ADO/);
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
   delete config.mcpServers.ado.headers.Authorization;
   write(".mcp.json", JSON.stringify(config));
   write("extension.mjs", 'import { joinSession } from "@github/copilot-sdk/extension";');
   assert.throws(() => packagePlugin(root), /host-provided @microsoft\/copilot-sdk/);
 });
 
+test("packaging keeps the GitHub MCP token in the user's environment and read-only", () => {
+  const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
+  const original = structuredClone(config.mcpServers["project-intel-github"]);
+  config.mcpServers["project-intel-github"].headers.Authorization = "Bearer synthetic-test-value";
+  write(".mcp.json", JSON.stringify(config));
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
+  config.mcpServers["project-intel-github"] = { ...original, url: "https://api.githubcopilot.com/mcp/" };
+  write(".mcp.json", JSON.stringify(config));
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
+  config.mcpServers["project-intel-github"] = original;
+  write(".mcp.json", JSON.stringify(config));
+});
+
 test("packaging rejects a configured OAuth client ID in the distributable", () => {
   const config = JSON.parse(readFileSync(path.join(root, ".mcp.json"), "utf8"));
   config.mcpServers.workiq.oauthClientId = "00000000-0000-4000-8000-000000000001";
   write(".mcp.json", JSON.stringify(config));
-  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ or ADO/);
+  assert.throws(() => packagePlugin(root), /Invalid hosted WorkIQ, ADO, or GitHub/);
 });
 
 test("repackaging removes obsolete files and copies the new build", () => {

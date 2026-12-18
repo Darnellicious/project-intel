@@ -19,7 +19,7 @@ flowchart LR
   Adapter --> CLI[Standalone Copilot CLI]
   Canvas --> Tools[Authorized source tools]
   CLI --> Tools
-  Tools --> Evidence[M365 and ADO evidence]
+  Tools --> Evidence[M365, ADO, and optional GitHub/Slack evidence]
   Canvas --> Candidate[Staged snapshots and digests]
   CLI --> Candidate
   Candidate --> Validate[Artifact merge and Python validation]
@@ -70,7 +70,10 @@ behavior. It serves the built `dist` directory and creates a CLI adapter.
 Each action launches a separate Copilot CLI process from the checkout.
 
 The command allows local read/write tools, selected WorkIQ reads, and the named ADO
-read tools. It has a 30-minute timeout and a bounded output buffer. This is not a sandbox:
+read tools. When a selected project turns on GitHub issues or discussions, or lists Slack
+channels, it also approves those servers' read tools (for GitHub on both the bundled `project-intel-github`
+server and the built-in `github-mcp-server`, adding the built-in server's `discussions`
+toolset when needed); otherwise the arguments are unchanged. It has a 30-minute timeout and a bounded output buffer. This is not a sandbox:
 the CLI's existing saved permissions, workspace trust, and account configuration still
 matter. Stopping the standalone process aborts outstanding CLI actions.
 

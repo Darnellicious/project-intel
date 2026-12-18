@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ExternalLink, FileText, Mail, MessageSquare, Hash, Video, ListChecks, Link2 } from "lucide-react";
+import { CircleDot, ExternalLink, FileText, Mail, MessageSquare, MessagesSquare, Hash, Video, ListChecks, Link2 } from "lucide-react";
 import type { Health, ItemKind, Priority, Source, SourceType } from "../../shared/types.ts";
 
 export function PriorityBadge({ p }: { p?: Priority }) {
@@ -38,6 +38,8 @@ const SRC_ICON: Record<SourceType, typeof Mail> = {
   meeting: Video,
   document: FileText,
   workitem: ListChecks,
+  issue: CircleDot,
+  discussion: MessagesSquare,
   other: Link2,
 };
 

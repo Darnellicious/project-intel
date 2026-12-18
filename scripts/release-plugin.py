@@ -141,33 +141,205 @@ def remote_tag_commit(root, tag):
     return run(["git", "rev-parse", "refs/tags/" + tag + "^{commit}"], cwd=root).strip()
 
 
+VERSION_FILES = {
+    "package.json": [["version"]],
+    "package-lock.json": [["version"], ["packages", "", "version"]],
+    "plugin/.claude-plugin/plugin.json": [["version"]],
+}
+
+
+def version_parts(version):
+    core, _, candidate = version.partition("-rc.")
+    return tuple(int(part) for part in core.split(".")), candidate
+
+
+def version_key(tag):
+    numbers, candidate = version_parts(version_for(tag))
+    # A stable release sorts after its own release candidates.
+    return numbers, candidate == "", int(candidate or 0)
+
+
+def package_version(root):
+    return json.loads((root / "package.json").read_bytes())["version"]
+
+
+def check_stampable(base, version):
+    """Allow a release version that equals the source version or is a later patch of it."""
+    if version == base:
+        return
+    (base_numbers, base_candidate), (numbers, candidate) = version_parts(base), version_parts(version)
+    if base_candidate or candidate or numbers[:2] != base_numbers[:2] or numbers[2] <= base_numbers[2]:
+        raise ValueError(
+            "Release version must match package.json or be a later patch of the same stable minor version."
+        )
+
+
+def stamp_version(root, tag):
+    """Write an automatic patch version into the checked-out source metadata (CI only, never committed)."""
+    version = version_for(tag)
+    base = package_version(root)
+    version_for("v" + base)
+    check_stampable(base, version)
+    if version != base:
+        for name, paths in VERSION_FILES.items():
+            file = root / name
+            data = json.loads(file.read_bytes())
+            for path in paths:
+                target = data
+                for key in path[:-1]:
+                    target = target[key]
+                if target.get(path[-1]) != base:
+                    raise ValueError(name + " does not carry the package.json version.")
+                target[path[-1]] = version
+            file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+    source_metadata(root, tag)
+    return version
+
+
+def remote_tags(root):
+    """Map each remote release tag to the commit it names (annotated tags are peeled)."""
+    output = run([
+        "git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+        "ls-remote", "--tags", "origin", "refs/tags/v*",
+    ], cwd=root)
+    tags = {}
+    for line in output.splitlines():
+        sha, ref = line.split("\t", 1)
+        name = ref.removeprefix("refs/tags/")
+        peeled = name.endswith("^{}")
+        name = name.removesuffix("^{}")
+        if TAG.fullmatch(name) and (peeled or name not in tags):
+            tags[name] = sha
+    return tags
+
+
+def existing_release(github, tag, tagged):
+    releases = [r for r in github.pages("/releases?per_page=100") if r["tag_name"] == tag]
+    if len(releases) > 1:
+        raise ValueError("Multiple releases use this tag; maintainer recovery is required.")
+    if not releases:
+        return None
+    current = releases[0]
+    if current["target_commitish"] != tagged or current["prerelease"] != ("-rc." in tag):
+        raise ValueError("Existing release target or prerelease status does not match.")
+    return current
+
+
+def verify_published(github, current, tag):
+    assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
+    published_files(assets, tag, github)
+
+
+def plan_next_patch(root, base, sha, github):
+    """Plan a release for a default-branch commit whose source version is already released."""
+    if version_parts(base)[1]:
+        # Release candidates are published only from an explicit source version or tag.
+        return {"tag": "v" + base, "sha": remote_tag_commit(root, "v" + base), "needs_release": False}
+    tags = remote_tags(root)
+    at_head = sorted((name for name, commit in tags.items() if commit == sha), key=version_key)
+    if at_head:
+        tag = at_head[-1]
+        check_stampable(base, version_for(tag))
+        plan = {"tag": tag, "sha": sha, "needs_release": False}
+        current = existing_release(github, tag, sha)
+        if current is not None and not current["draft"]:
+            verify_published(github, current, tag)
+            return plan
+        missing = newer_release_missing(root, github, tags, sha, tag)
+        if missing:
+            print("Commit does not contain the published release " + missing + "; not resuming " + tag + ".")
+            return plan
+        plan["needs_release"] = True
+        return plan
+    numbers = version_parts(base)[0]
+    line = sorted(
+        (name for name in tags
+         if version_parts(name[1:])[0][:2] == numbers[:2] and not version_parts(name[1:])[1]),
+        key=version_key,
+    )
+    missing = newer_release_missing(root, github, tags, sha)
+    if missing:
+        # A rerun of an older commit must not ship as a newer release than code already published.
+        print("Commit does not contain the published release " + missing + "; skipping automatic patch.")
+        return {"tag": missing, "sha": tags[missing], "needs_release": False}
+    # Every existing tag on the line is reserved, published or not.
+    released = [version_parts(name[1:])[0][2] for name in line]
+    tag = "v{}.{}.{}".format(numbers[0], numbers[1], max([numbers[2], *released]) + 1)
+    return {"tag": tag, "sha": sha, "needs_release": True}
+
+
+def newer_release_missing(root, github, tags, sha, tag=None):
+    """Return the highest published stable release, on any line, whose commit sha doesn't contain."""
+    published = {
+        r["tag_name"]: r["target_commitish"] for r in github.pages("/releases?per_page=100")
+        if not r["draft"] and not r["prerelease"] and r["tag_name"] != tag
+    }
+    for name, target in published.items():
+        # A deleted or moved tag would hide a release from the ancestry check, so both stop the release.
+        if name not in tags:
+            raise ValueError("Published release " + name + " has no tag; maintainer recovery is required.")
+        if target != tags[name]:
+            raise ValueError("Published release " + name + " no longer matches its tag; maintainer recovery is required.")
+    # Explicit tags can publish a lower version on a newer commit, so every release is checked.
+    for name in sorted(published, key=version_key, reverse=True):
+        if not is_ancestor(root, tags[name], sha):
+            return name
+    return None
+
+
+def is_ancestor(root, ancestor, commit):
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, commit], cwd=root, capture_output=True, text=True,
+    )
+    if result.returncode not in (0, 1):
+        raise ValueError("Cannot compare " + commit + " with release commit " + ancestor + ".")
+    return result.returncode == 0
+
+
 def plan_release(root, event, github, tag=None):
     explicit_tag = tag is not None
-    tag = tag or "v" + json.loads((root / "package.json").read_bytes())["version"]
+    base = package_version(root)
+    tag = tag or "v" + base
     version = version_for(tag)
-    source_metadata(root, tag)
+    source_metadata(root, "v" + base)
+    check_stampable(base, version)
     sha = run(["git", "rev-parse", "HEAD"], cwd=root).strip()
     plan = {"tag": tag, "sha": sha, "needs_release": False}
-    if not explicit_tag and event == "push" and version.split("-")[0].split(".")[2] != "0":
-        return plan
     tagged = remote_tag_commit(root, tag)
     if explicit_tag and tagged != sha:
         raise ValueError("Explicit release tag must exist and match the event commit.")
-    if tagged is not None:
-        plan["sha"] = tagged
-        releases = [r for r in github.pages("/releases?per_page=100") if r["tag_name"] == tag]
-        if len(releases) > 1:
-            raise ValueError("Multiple releases use this tag; maintainer recovery is required.")
-        if releases:
-            current = releases[0]
-            if current["target_commitish"] != tagged or current["prerelease"] != ("-rc." in tag):
-                raise ValueError("Existing release target or prerelease status does not match.")
-            if not current["draft"] and not explicit_tag:
-                assets = github.pages("/releases/" + str(current["id"]) + "/assets?per_page=100")
-                published_files(assets, tag, github)
-                return plan
-    plan["needs_release"] = True
-    return plan
+    stable = "-rc." not in tag
+
+    def missing_release(commit):
+        # Stable releases must contain every published stable release, so stale code never ships.
+        return stable and newer_release_missing(root, github, remote_tags(root), commit, tag)
+
+    if tagged is None:
+        missing = missing_release(sha)
+        if missing:
+            print("Commit does not contain the published release " + missing + "; skipping " + tag + ".")
+            return plan
+        plan["needs_release"] = True
+        return plan
+    plan["sha"] = tagged
+    current = existing_release(github, tag, tagged)
+    if current is None or current["draft"] or explicit_tag:
+        missing = missing_release(tagged)
+        if not missing:
+            plan["needs_release"] = True
+            return plan
+        if explicit_tag:
+            raise ValueError("Tagged commit does not contain the published release " + missing + ".")
+        print("Tagged commit does not contain the published release " + missing + "; not resuming " + tag + ".")
+        if tagged == sha:
+            return plan
+        # A stale unfinished release doesn't block newer merges: release them as the next patch.
+        return plan_next_patch(root, base, sha, github)
+    if tagged == sha:
+        verify_published(github, current, tag)
+        return plan
+    # Every merge to the default branch is released: take the next patch version.
+    return plan_next_patch(root, base, sha, github)
 
 
 def ensure_tag(root, tag, sha, github):
@@ -534,7 +706,7 @@ def publish_marketplace(root, github):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["plan", "validate", "archive", "verify", "publish", "marketplace"])
+    parser.add_argument("command", choices=["plan", "stamp", "validate", "archive", "verify", "publish", "marketplace"])
     parser.add_argument("--tag")
     parser.add_argument("--sha")
     parser.add_argument("--branch")
@@ -562,6 +734,9 @@ def main():
         return
     if not args.tag:
         parser.error("--tag is required.")
+    if args.command == "stamp":
+        print("Release version " + stamp_version(args.root, args.tag))
+        return
     if args.command in {"validate", "publish"}:
         if not args.sha or not args.branch:
             parser.error("--sha and --branch are required for commit validation.")
@@ -576,6 +751,11 @@ def main():
             parser.error("--repository is required for publication.")
         github = GitHub(args.repository)
         verify_bundle(args.directory, args.tag)
+        if "-rc." not in args.tag:
+            # Checked again here so a retried publish job can't ship code older than the latest release.
+            missing = newer_release_missing(args.root, github, remote_tags(args.root), args.sha, args.tag)
+            if missing:
+                raise ValueError("Commit does not contain the published release " + missing + "; refusing to publish.")
         ensure_tag(args.root, args.tag, args.sha, github)
         validate_commit(args.root, args.tag, args.sha, args.branch)
         publish_release(args.directory, args.tag, args.sha, github)

@@ -216,7 +216,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, ctx: 
       const { key } = await readBody<{ key: string }>(req);
       const found = key ? findItem(key) : null;
       if (!found) return sendJson(res, 404, { error: "item not found" }), true;
-      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow), { kind: "draft" });
+      const output = await ctx.dispatch(p === "/api/follow-up" ? followUpPrompt(found as ScoredItem) : backlogDraftPrompt(found as BacklogRow), { kind: "draft", projectIds: [found.projectId] });
       return sendJson(res, 200, { dispatched: true, output }), true;
     }
 
