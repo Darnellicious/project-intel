@@ -21,19 +21,20 @@ export function BacklogCard({ row, showProject = true, reorderControls }: { row:
   const set = (state: UserState | null, msg: string) => {
     const refocus = focusNeighbour(rowRef.current);
     const previous = st ?? null;
-    setState.mutate({ key: row.key, state }, {
-      onSuccess: () => {
+    // mutateAsync continuations survive this card unmounting, so Undo and focus are kept.
+    setState.mutateAsync({ key: row.key, state }).then(
+      () => {
         requestAnimationFrame(refocus);
         toast(msg, "ok", {
           label: "Undo",
-          run: () => setState.mutate({ key: row.key, state: previous }, {
-            onSuccess: () => toast("Undone"),
-            onError: (e) => toast(e.message, "err"),
-          }),
+          run: () => setState.mutateAsync({ key: row.key, state: previous }).then(
+            () => toast("Undone"),
+            (e: Error) => toast(e.message, "err"),
+          ),
         });
       },
-      onError: (e) => toast(e.message, "err"),
-    });
+      (e: Error) => toast(e.message, "err"),
+    );
   };
 
   return (

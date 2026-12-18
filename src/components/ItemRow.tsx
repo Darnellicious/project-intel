@@ -8,14 +8,24 @@ import { addDays, dueLabel, shortDate } from "../lib/format.ts";
 import { KindBadge, PriorityBadge, ProjectTag, SourceLinks } from "./Badges.tsx";
 import { useToast } from "./Toast.tsx";
 
-// After a row leaves the list, keep keyboard focus nearby instead of dropping it on <body>.
+// After a row leaves the list, keep keyboard focus nearby instead of dropping it on <body>:
+// the next row, else the previous row, else the main region when it was the only row.
 export function focusNeighbour(row: HTMLElement | null): () => void {
   const slot = row?.closest(".sortable-row") ?? row;
-  const next = (slot?.nextElementSibling ?? slot?.previousElementSibling) as HTMLElement | null;
+  const sibling = (dir: "nextElementSibling" | "previousElementSibling") => {
+    let el = slot?.[dir] as HTMLElement | null | undefined;
+    while (el && !el.matches(".sortable-row, [data-row-focus]")) el = el[dir] as HTMLElement | null;
+    return el ?? null;
+  };
+  const neighbours = [sibling("nextElementSibling"), sibling("previousElementSibling")];
   return () => {
     if (document.activeElement && document.activeElement !== document.body && document.contains(document.activeElement)) return;
-    const target = next?.querySelector<HTMLElement>("[data-row-focus]") ?? (next?.matches("[data-row-focus]") ? next : null);
-    target?.focus();
+    for (const el of neighbours) {
+      if (!el || !document.contains(el)) continue;
+      const target = el.matches("[data-row-focus]") ? el : el.querySelector<HTMLElement>("[data-row-focus]");
+      if (target) return target.focus();
+    }
+    document.getElementById("main")?.focus();
   };
 }
 
@@ -35,21 +45,23 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
   const set = (state: UserState | null, until?: string, msg?: string) => {
     const refocus = focusNeighbour(rowRef.current);
     const previous = ov ? { state: ov.state, until: ov.until } : null;
-    setState.mutate({ key: item.key, state, until }, {
-      onSuccess: () => {
+    // mutateAsync continuations still run after this row unmounts (a done or snoozed row
+    // leaves the list), unlike per-call mutate callbacks, so Undo and focus are never lost.
+    setState.mutateAsync({ key: item.key, state, until }).then(
+      () => {
         requestAnimationFrame(refocus);
         if (!msg) return;
         // Every triage change can be taken back from the confirmation itself.
         toast(msg, "ok", {
           label: "Undo",
-          run: () => setState.mutate(
-            { key: item.key, state: previous?.state ?? null, until: previous?.until },
-            { onSuccess: () => toast("Undone"), onError: (e) => toast(e.message, "err") },
+          run: () => setState.mutateAsync({ key: item.key, state: previous?.state ?? null, until: previous?.until }).then(
+            () => toast("Undone"),
+            (e: Error) => toast(e.message, "err"),
           ),
         });
       },
-      onError: (e) => toast(e.message, "err"),
-    });
+      (e: Error) => toast(e.message, "err"),
+    );
   };
 
   return (

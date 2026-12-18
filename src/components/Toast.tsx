@@ -12,7 +12,10 @@ const OK_MS = 7000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const paused = useRef(false);
+  // Hover and keyboard focus pause separately, so leaving one doesn't end the other.
+  // Focus is read live, because a toast removed while focused never fires blur.
+  const hovered = useRef(false);
+  const region = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   const dismiss = useCallback((id: number) => {
@@ -24,7 +27,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const schedule = useCallback((id: number) => {
     const expire = () => {
       // While the pointer or keyboard focus is on a toast, wait instead of removing it.
-      if (paused.current) timers.current.set(id, setTimeout(expire, 1000));
+      const focused = !!region.current?.contains(document.activeElement);
+      if (hovered.current || focused) timers.current.set(id, setTimeout(expire, 1000));
       else dismiss(id);
     };
     timers.current.set(id, setTimeout(expire, OK_MS));
@@ -71,10 +75,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         className="fixed bottom-4 right-4 z-50 flex flex-col gap-2"
-        onMouseEnter={() => { paused.current = true; }}
-        onMouseLeave={() => { paused.current = false; }}
-        onFocus={() => { paused.current = true; }}
-        onBlur={() => { paused.current = false; }}
+        ref={region}
+        onMouseEnter={() => { hovered.current = true; }}
+        onMouseLeave={() => { hovered.current = false; }}
       >
         {/* Two persistent live regions, so screen readers announce every message as it arrives. */}
         <div role="status" aria-live="polite" className="flex flex-col gap-2">
