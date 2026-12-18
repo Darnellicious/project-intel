@@ -10,7 +10,7 @@ export function ProjectNotes({ id }: { id: string }) {
       <h2 className="section-title mb-2">Project notes</h2>
       {notes.data ? <NotesEditor key={id} id={id} initialText={notes.data.text} /> :
         notes.isPending ? <p className="text-sm text-muted">Loading notes…</p> :
-          <p role="alert" className="text-sm text-red-600">Could not load notes: {notes.error?.message}</p>}
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">Could not load notes: {notes.error?.message}</p>}
     </section>
   );
 }
@@ -80,7 +80,7 @@ function NotesEditor({ id, initialText }: { id: string; initialText: string }) {
           <textarea className="field min-h-40 font-mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="No notes yet. Write Markdown here…" />
         </label>
       )}
-      {save.isError && <p role="alert" className="mt-2 text-sm text-red-600">Could not save notes: {save.error.message}</p>}
+      {save.isError && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">Could not save notes: {save.error.message}</p>}
       <button
         type="button"
         className="btn btn-primary mt-3"

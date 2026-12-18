@@ -1,16 +1,22 @@
 import { useEffect } from "react";
 
-// Parse a CSS color (hex or rgb[a]) into [r,g,b] 0-255, or null if unknown.
-function parseColor(value: string): [number, number, number] | null {
+// Parse a CSS color (hex or rgb[a]) into [r,g,b] 0-255, or null if unknown or fully
+// transparent. A transparent body (the browser default) must not read as black, or a
+// standalone page would get dark-mode badge colours over the light fallback tokens.
+export function parseColor(value: string): [number, number, number] | null {
   const v = value.trim();
+  if (!v || v === "transparent") return null;
   const hex = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
   if (hex) {
     let h = hex[1];
     if (h.length === 3) h = h.split("").map((c) => c + c).join("");
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   }
-  const rgb = v.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
-  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  const rgb = v.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?/i);
+  if (rgb) {
+    if (rgb[4] !== undefined && Number(rgb[4]) === 0) return null;
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  }
   return null;
 }
 

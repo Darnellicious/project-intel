@@ -18,7 +18,7 @@ decisions, and treat missing access as missing evidence rather than completion.
 
 ## Configure tracked projects
 
-Open **Settings** in the top navigation. Changes are local until you click **Save**.
+Open **Settings** in the top navigation. Changes are local until you click **Save projects**; Settings shows "Unsaved changes" and asks before you leave with edits unsaved.
 Comma-separated fields commit their edited list when focus leaves the input.
 
 | Field | Purpose |
@@ -71,7 +71,7 @@ a blank lookback uses the normal 14-day default. A project name is required.
 
 **Confirm and save project** appends just that project through the normal config
 store, assigns a stable UUID-based ID, and leaves unrelated unsaved manual edits
-intact. The page's general **Save** still saves those manual edits separately.
+intact. **Save projects** still saves those manual edits separately.
 Repeated confirmation of the same discovery does not create another project.
 
 Use **Cancel discovery** to stop collection or discard a ready draft.
@@ -81,7 +81,7 @@ Missing connectors can yield a partial draft with explicit warnings instead.
 If starting a session loses its response, **Check / retry start** reuses the same
 request ID instead of launching another session. Discovery has a ten-minute
 timeout. A lost save response triggers a status check; if the outcome cannot be
-verified, manual **Save** stays disabled until you check or resolve the discovery.
+verified, **Save projects** stays disabled until you check or resolve the discovery.
 Keep the setup page open while reviewing: draft state is in memory, and
 server restarts lose unsaved discovery sessions. Check the project list before
 restarting a request whose save result is unknown.
@@ -166,7 +166,7 @@ In **Settings**, the **Refresh automation** settings let you save additional ins
 a five-field cron schedule, an IANA timezone, the absolute path to the refresh playbook
 (`REFRESH.md` by default), and an absolute history directory on the server host.
 Click **Save refresh settings** separately from saving tracked projects. The playbook must
-already exist and be readable. **Run now** uses the saved settings.
+already exist and be readable. **Refresh now** uses the saved settings.
 
 Scheduling is disabled by default. When enabled, Project Intel dispatches refreshes for
 all active projects through Copilot while its standalone server or extension process is
@@ -189,6 +189,8 @@ retrying. These records are not Copilot desktop automation history: the extensio
 does not document an integration for managing those automations or reading their history.
 
 Use a project's refresh button for one project or **Refresh all** for active projects.
+If a refresh fails, its project card on Focus says so and links to the error under
+**Recent refreshes** in Settings.
 If source tools or OAuth setup are missing, resolve that dependency first.
 
 During collection, the agent:
@@ -338,8 +340,8 @@ Open **Backlog** to see proposals from active projects. Each candidate can conta
 type, description, parent/theme, acceptance criteria, requester, and possible existing
 work-item ID.
 
-**Draft in ADO** asks the agent to check for duplicates and show a draft. Despite the
-button label, it does not itself create or update an ADO work item. Actual filing
+**Draft with Copilot** asks the agent to check for duplicates and show a draft. It does
+not itself create or update an ADO work item. Actual filing
 requires an explicit, separate user confirmation and an authorized write capability.
 Standalone actions do not add ADO write tools to their automatic approval list.
 
