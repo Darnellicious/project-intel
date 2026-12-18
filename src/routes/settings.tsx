@@ -1,5 +1,5 @@
 import { createFileRoute, useBlocker } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import type { Project, ProjectsConfig, RefreshSettings } from "../../shared/types.ts";
 import { useConfig, usePackageRegistry, useRefresh, useRefreshSettings, useSaveConfig, useSavePackageRegistry, useSaveRefreshSettings } from "../lib/api";
@@ -11,6 +11,19 @@ import { appendDiscoveredProject } from "../../shared/discovery";
 import { normalizeGithubRepo } from "../../shared/sources";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
+
+// Inputs that keep a draft until blur report it here, so the unsaved-changes warning
+// also covers text typed into a field that hasn't been left yet.
+const PendingDrafts = createContext<(id: string, pending: boolean) => void>(() => {});
+
+function usePendingDraft(pending: boolean) {
+  const id = useId();
+  const report = useContext(PendingDrafts);
+  const latest = useRef(report);
+  useEffect(() => { latest.current = report; });
+  useEffect(() => { latest.current(id, pending); }, [id, pending]);
+  useEffect(() => () => latest.current(id, false), [id]);
+}
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `project-${Date.now()}`;
@@ -25,6 +38,16 @@ function Settings() {
   const [saved, setSaved] = useState<ProjectsConfig | null>(null);
   const [discoverySaving, setDiscoverySaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
+  const reportDraft = useCallback((id: string, pending: boolean) => {
+    setDrafts((current) => {
+      if (current.has(id) === pending) return current;
+      const next = new Set(current);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (data && !cfg) {
@@ -34,7 +57,7 @@ function Settings() {
     }
   }, [data, cfg]);
 
-  const dirty = !!cfg && !!saved && JSON.stringify(cfg) !== JSON.stringify(saved);
+  const dirty = drafts.size > 0 || (!!cfg && !!saved && JSON.stringify(cfg) !== JSON.stringify(saved));
   useBlocker({
     disabled: !dirty,
     enableBeforeUnload: dirty,
@@ -62,6 +85,7 @@ function Settings() {
   };
 
   return (
+    <PendingDrafts.Provider value={reportDraft}>
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold">Settings</h1>
       <div className="flex flex-wrap items-center gap-2">
@@ -180,6 +204,7 @@ function Settings() {
       <RefreshAutomationSettings />
       <PackageRegistrySettings />
     </div>
+    </PendingDrafts.Provider>
   );
 }
 
@@ -187,6 +212,7 @@ function Settings() {
 function LookbackInput({ value, onCommit }: { value: number; onCommit: (days: number) => void }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
+  usePendingDraft(text !== String(value));
   return (
     <input
       className="field"
@@ -207,13 +233,13 @@ function LookbackInput({ value, onCommit }: { value: number; onCommit: (days: nu
 }
 
 function PackageRegistrySettings() {
-  const { data, error } = usePackageRegistry();
+  const { data, error, refetch } = usePackageRegistry();
   const save = useSavePackageRegistry();
   const toast = useToast();
   const [provider, setProvider] = useState<"npm" | "azure-artifacts" | null>(null);
   const [feed, setFeed] = useState("");
 
-  if (error) return <ErrorState title="Couldn't load the package registry setting" error={error} />;
+  if (error) return <ErrorState title="Couldn't load the package registry setting" error={error} onRetry={() => void refetch()} />;
   if (!data) return <LoadingState what="package registry" />;
   if (!data.available) return (
     <div className="seg-card rounded-xl p-4">
@@ -277,7 +303,7 @@ function PackageRegistrySettings() {
 }
 
 function RefreshAutomationSettings() {
-  const { data, error } = useRefreshSettings();
+  const { data, error, refetch } = useRefreshSettings();
   const save = useSaveRefreshSettings();
   const refresh = useRefresh();
   const toast = useToast();
@@ -286,7 +312,7 @@ function RefreshAutomationSettings() {
     if (data && !settings) setSettings(data.settings);
   }, [data, settings]);
 
-  if (error) return <ErrorState title="Couldn't load refresh settings" error={error} />;
+  if (error) return <ErrorState title="Couldn't load refresh settings" error={error} onRetry={() => void refetch()} />;
   if (!settings || !data) return <LoadingState what="refresh settings" />;
   const update = (patch: Partial<RefreshSettings>) => setSettings({ ...settings, ...patch });
 
@@ -359,6 +385,7 @@ function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (
   const [text, setText] = useState(value.join(", "));
 
   useEffect(() => setText(value.join(", ")), [value]);
+  usePendingDraft(list(text).join(", ") !== value.join(", "));
 
   return (
     <input
