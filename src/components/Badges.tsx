@@ -19,13 +19,37 @@ export function KindBadge({ kind }: { kind: ItemKind }) {
   return <span className={`badge kind-${kind}`}>{KIND_LABEL[kind]}</span>;
 }
 
+// Health is spelled out in words, so it never depends on telling red from green.
+export const HEALTH_LABEL: Record<Health, string> = {
+  red: "At risk",
+  yellow: "Needs attention",
+  green: "On track",
+  unknown: "Not assessed",
+};
+
 export function HealthDot({ h, className }: { h: Health; className?: string }) {
-  return <span title={`Health: ${h}`} className={clsx("inline-block size-2.5 rounded-full", `health-${h}`, className)} />;
+  return <span aria-hidden="true" className={clsx("inline-block size-2.5 shrink-0 rounded-full", `health-${h}`, className)} />;
+}
+
+export function HealthLabel({ h }: { h: Health }) {
+  return (
+    <span className="badge badge-neutral">
+      <HealthDot h={h} className="size-2" />
+      <span><span className="sr-only">Health: </span>{HEALTH_LABEL[h]}</span>
+    </span>
+  );
+}
+
+// The project's colour is a swatch only; the name keeps the normal text colour so any
+// colour a user picks stays readable.
+export function ColorSwatch({ color, className }: { color: string; className?: string }) {
+  return <span aria-hidden="true" className={clsx("inline-block size-2 shrink-0 rounded-full", className)} style={{ background: color }} />;
 }
 
 export function ProjectTag({ name, color }: { name: string; color: string }) {
   return (
-    <span className="badge" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}>
+    <span className="badge badge-neutral text-fg">
+      <ColorSwatch color={color} />
       {name}
     </span>
   );
@@ -54,7 +78,7 @@ export function SourceLinks({ sources, max = 4 }: { sources: Source[]; max?: num
           <>
             <Icon className="size-3 shrink-0" />
             <span className="truncate max-w-56">{s.title}</span>
-            {s.url && <ExternalLink className="size-3 shrink-0 opacity-60" />}
+            {s.url && <><ExternalLink aria-hidden="true" className="size-3 shrink-0 opacity-60" /><span className="sr-only"> (opens in a new tab)</span></>}
           </>
         );
         return s.url ? (
@@ -67,7 +91,7 @@ export function SourceLinks({ sources, max = 4 }: { sources: Source[]; max?: num
           </span>
         );
       })}
-      {sources.length > max && <span className="src-chip">+{sources.length - max}</span>}
+      {sources.length > max && <span className="src-chip">+{sources.length - max} more</span>}
     </div>
   );
 }

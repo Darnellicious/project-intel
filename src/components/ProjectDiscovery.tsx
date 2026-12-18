@@ -57,7 +57,7 @@ export function ProjectDiscovery({ onSaved, configSaving, onSavingChange }: {
 
   return (
     <section className="seg-card flex flex-col gap-3 rounded-xl p-4" aria-label="Create project from prompt">
-      <div className="font-semibold">Create from prompt</div>
+      <h2 className="font-semibold">Create a project from a prompt</h2>
       <p className="text-xs text-muted">
         Describe your project. A separate read-only Copilot CLI session gathers authorized context;
         nothing is saved until you review and confirm. Requires CLI sign-in and source connections.

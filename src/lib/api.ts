@@ -2,14 +2,40 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BacklogRow, Overview, PackageRegistryConfiguration, ProjectDetail, ProjectNotes, ProjectsConfig, RefreshConfiguration, RefreshSettings, UserState } from "../../shared/types.ts";
 import type { Discovery, SetupDetails } from "../../shared/discovery.ts";
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+/** An API failure with the HTTP status (0 when the server couldn't be reached). */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+// Plain-language fallback when the server gives no error message of its own.
+export function statusMessage(status: number): string {
+  if (status === 0) return "Can't reach the Project Intel server. Check that it's still running, then try again.";
+  if (status === 404) return "That wasn't found. It may have been removed.";
+  if (status === 409) return "Something else is already running. Wait for it to finish, then try again.";
+  if (status >= 500) return "The Project Intel server hit an error. Try again, and check its log if it keeps happening.";
+  return `The request failed (status ${status}).`;
+}
+
+export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    // Keep the browser's own reason at the end, so the detail isn't lost.
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    throw new ApiError(`${statusMessage(0)}${detail}`, 0);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+  if (!res.ok) throw new ApiError((data as { error?: string }).error || statusMessage(res.status), res.status);
   return data as T;
 }
 
