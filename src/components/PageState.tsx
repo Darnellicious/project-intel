@@ -1,7 +1,20 @@
 import { AlertCircle, RotateCcw } from "lucide-react";
 
-export function LoadingState({ what }: { what: string }) {
-  return <div role="status" className="p-8 text-muted">Loading {what}…</div>;
+// Placeholders shaped like cards and rows, so the page doesn't jump when content arrives.
+export function LoadingState({ what, rows = 3 }: { what: string; rows?: number }) {
+  return (
+    <div role="status" className="flex flex-col gap-3" aria-live="polite">
+      <span className="sr-only">Loading {what}…</span>
+      <div aria-hidden="true" className="skeleton h-5 w-40" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} aria-hidden="true" className="seg-card flex flex-col gap-2 rounded-xl p-4">
+          <div className="skeleton h-4 w-24" />
+          <div className="skeleton h-4 w-3/4" />
+          <div className="skeleton h-3 w-1/2" />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // A failed load says what failed and offers a retry, instead of looking like it's still loading.

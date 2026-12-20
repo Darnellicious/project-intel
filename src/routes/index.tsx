@@ -1,13 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, Check, Inbox, Octagon, RefreshCw, Sparkles, User } from "lucide-react";
-import type { ItemKind, ProjectCard, RefreshRun, ScoredItem } from "../../shared/types.ts";
-import { useOverview, useRefresh, useRefreshSettings } from "../lib/api";
-import { relTime, updatedLabel } from "../lib/format";
+import { AlertTriangle, CalendarClock, Check, Clock, Inbox, Octagon, RefreshCw, Sparkles, User, X } from "lucide-react";
+import type { ItemKind, ProjectCard, RefreshRun, ScoredItem, UserState } from "../../shared/types.ts";
+import { useOverview, useRefresh, useRefreshSettings, useSetItemState } from "../lib/api";
+import { addDays, plural, relTime, updatedLabel } from "../lib/format";
 import { useDocumentTitle } from "../lib/title";
 import { ColorSwatch, HealthLabel } from "../components/Badges";
-import { ItemRow } from "../components/ItemRow";
+import { ItemRow, ROW_SHORTCUTS } from "../components/ItemRow";
 import { ErrorState, LoadingState } from "../components/PageState";
 import { SortableList } from "../components/SortableList";
 import { useToast } from "../components/Toast";
@@ -19,7 +19,7 @@ const STATS: { key: StatKey; label: string; icon: typeof Inbox; hot?: boolean }[
   { key: "overdue", label: "Overdue", icon: AlertTriangle, hot: true },
   { key: "dueThisWeek", label: "Due this week", icon: CalendarClock },
   { key: "blocked", label: "Blocked", icon: Octagon, hot: true },
-  { key: "highRisks", label: "High risks", icon: AlertTriangle, hot: true },
+  { key: "highRisks", label: "High risks", icon: AlertTriangle },
   { key: "newItems", label: "New", icon: Sparkles },
   { key: "mine", label: "Mine", icon: User },
 ];
@@ -57,6 +57,18 @@ function Focus() {
   const [stat, setStat] = useState<StatKey | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [limit, setLimit] = useState(40);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // One mutation observer only tracks its latest call, so a batch keeps its own busy flag.
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const setState = useSetItemState();
+  const toast = useToast();
+
+  // When the bulk bar closes while one of its buttons has focus, keep focus in the queue.
+  const keepFocus = () => requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && document.contains(active)) return;
+    (document.querySelector<HTMLElement>("[data-row-focus]") ?? document.getElementById("main"))?.focus();
+  });
 
   // Rows that pass every filter except the stat tiles, so each tile's count matches the
   // list you get when you click it.
@@ -89,6 +101,53 @@ function Focus() {
   const total = data.items.filter((i) => showHidden || !i.hidden).length;
   const projectName = project ? data.projects.find((p) => p.id === project)?.name : undefined;
   const clearFilters = () => { setProject(null); setKinds(new Set()); setStat(null); };
+  const shown = items.slice(0, limit);
+  // Only rows still on screen count as selected, so a filter change can't act on hidden rows.
+  const chosen = shown.filter((i) => selected.has(i.key));
+  const toggle = (key: string) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const bulk = (state: UserState, until: string | undefined, done: string) => {
+    if (bulkBusy) return;
+    const targets = chosen.map((i) => ({ key: i.key, previous: i.override }));
+    setBulkBusy(true);
+    // Settle every request, so items that did change can still be undone if others fail.
+    void Promise.allSettled(targets.map((t) => setState.mutateAsync({ key: t.key, state, until }))).then((results) => {
+      setBulkBusy(false);
+      const changed = targets.filter((_, n) => results[n].status === "fulfilled");
+      const failed = targets.filter((_, n) => results[n].status === "rejected");
+      // Drop only what changed; failures and anything selected meanwhile stay selected.
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const t of changed) next.delete(t.key);
+        return next;
+      });
+      keepFocus();
+      if (changed.length) {
+        toast(`${done} ${plural(changed.length, "item")}`, "ok", {
+          label: "Undo",
+          run: () => {
+            setBulkBusy(true);
+            void Promise.allSettled(changed.map((t) =>
+              setState.mutateAsync({ key: t.key, state: t.previous?.state ?? null, until: t.previous?.until }),
+            )).then((undo) => {
+              setBulkBusy(false);
+              const stuck = undo.filter((r) => r.status === "rejected").length;
+              if (stuck) toast(`Couldn't undo ${plural(stuck, "item")}. Try again from each item.`, "err");
+              else toast("Undone");
+            });
+          },
+        });
+      }
+      if (failed.length) {
+        const reason = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
+        toast(`${plural(failed.length, "item")} didn't change and ${failed.length === 1 ? "is" : "are"} still selected. ${reason instanceof Error ? reason.message : ""}`.trim(), "err");
+      }
+    });
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -158,6 +217,36 @@ function Focus() {
             Show done/snoozed ({hiddenCount})
           </label>
         </div>
+        {hasData && items.length > 0 && (
+          <details className="mb-2 text-xs text-muted">
+            <summary className="cursor-pointer">Keyboard shortcuts</summary>
+            <p className="mt-1">These work while an item, or one of its buttons, has keyboard focus:</p>
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              {ROW_SHORTCUTS.map(([keys, what]) => (
+                <div key={keys} className="contents">
+                  <dt><kbd>{keys}</kbd></dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+        {chosen.length > 0 && (
+          <div role="region" aria-label="Bulk actions" className="seg-card sticky top-0 z-20 mb-2 flex flex-wrap items-center gap-2 rounded-xl p-2 text-sm">
+            <span role="status" className="px-1 font-medium">{chosen.length} selected</span>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("done", undefined, "Marked done:")}>
+              <Check aria-hidden="true" /> Mark done
+            </button>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("snoozed", addDays(1), "Snoozed for 1 day:")}>
+              <Clock aria-hidden="true" /> Snooze 1 day
+            </button>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("dismissed", undefined, "Dismissed:")}>
+              <X aria-hidden="true" /> Dismiss
+            </button>
+            <button type="button" className="btn" onClick={() => setSelected(new Set(shown.map((i) => i.key)))}>Select all {shown.length}</button>
+            <button type="button" className="btn ml-auto" onClick={() => { setSelected(new Set()); keepFocus(); }}>Clear selection</button>
+          </div>
+        )}
         {hasData && filtered && (
           <p role="status" className="mb-2 text-xs text-muted">
             Showing {items.length} of {total}
@@ -180,8 +269,10 @@ function Focus() {
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <SortableList rows={items.slice(0, limit)}>
-              {(item, controls) => <ItemRow item={item} reorderControls={controls} />}
+            <SortableList rows={shown}>
+              {(item, controls) => (
+                <ItemRow item={item} reorderControls={controls} selected={selected.has(item.key)} onToggleSelect={() => toggle(item.key)} />
+              )}
             </SortableList>
             {items.length > limit && (
               <button type="button" className="btn self-center" onClick={() => setLimit(limit + 40)}>

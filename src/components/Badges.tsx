@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { CircleDot, ExternalLink, FileText, Mail, MessageSquare, MessagesSquare, Hash, Video, ListChecks, Link2 } from "lucide-react";
+import { AlertTriangle, CircleDot, CircleHelp, ExternalLink, FileText, Flag, Info, Mail, MessageSquare, MessagesSquare, Hash, Video, ListChecks, ListTodo, Link2, Scale } from "lucide-react";
 import type { Health, ItemKind, Priority, Source, SourceType } from "../../shared/types.ts";
 
 export function PriorityBadge({ p }: { p?: Priority }) {
@@ -15,8 +15,17 @@ const KIND_LABEL: Record<ItemKind, string> = {
   milestone: "Milestone",
   update: "Update",
 };
+const KIND_ICON: Record<ItemKind, typeof Info> = {
+  action: ListTodo,
+  decision: Scale,
+  risk: AlertTriangle,
+  question: CircleHelp,
+  milestone: Flag,
+  update: Info,
+};
 export function KindBadge({ kind }: { kind: ItemKind }) {
-  return <span className={`badge kind-${kind}`}>{KIND_LABEL[kind]}</span>;
+  const Icon = KIND_ICON[kind];
+  return <span className="badge kind-badge"><Icon aria-hidden="true" />{KIND_LABEL[kind]}</span>;
 }
 
 // Health is spelled out in words, so it never depends on telling red from green.
@@ -92,6 +101,45 @@ export function SourceLinks({ sources, max = 4 }: { sources: Source[]; max?: num
         );
       })}
       {sources.length > max && <span className="src-chip">+{sources.length - max} more</span>}
+    </div>
+  );
+}
+
+const SRC_GROUP: Record<SourceType, string> = {
+  email: "Email",
+  chat: "Chats",
+  channel: "Channels",
+  meeting: "Meetings",
+  document: "Documents",
+  workitem: "Work items",
+  issue: "Issues",
+  discussion: "Discussions",
+  other: "Other",
+};
+
+// Every source of a snapshot, grouped by type with a count, each group collapsed so a
+// long list doesn't bury the page.
+export function SourceGroups({ sources }: { sources: Source[] }) {
+  const groups = new Map<SourceType, Source[]>();
+  for (const s of sources) {
+    const type = SRC_ICON[s.type] ? s.type : "other";
+    groups.set(type, [...(groups.get(type) ?? []), s]);
+  }
+  const ordered = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+  return (
+    <div className="seg-card flex flex-col divide-y divide-line rounded-xl">
+      {ordered.map(([type, list]) => {
+        const Icon = SRC_ICON[type];
+        return (
+          <details key={type} className="p-3" open={ordered.length === 1}>
+            <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <Icon aria-hidden="true" className="size-4 text-muted" />
+              {SRC_GROUP[type]} <span className="text-muted">({list.length})</span>
+            </summary>
+            <div className="mt-2"><SourceLinks sources={list} max={list.length} /></div>
+          </details>
+        );
+      })}
     </div>
   );
 }
