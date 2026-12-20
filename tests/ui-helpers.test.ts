@@ -90,6 +90,8 @@ test("formatDate shows one format for dates, keeps the year only when it differs
   const ny = formatDate("2026-12-22T14:00:00Z", now, "America/New_York");
   assert.match(ny, /9:00/);
   assert.match(ny, /EST|GMT-5/);
+  // In Auckland, 14:00 UTC on Dec 31 is already Jan 1 of next year, so the year shows.
+  assert.match(formatDate("2026-12-31T14:00:00Z", now, "Pacific/Auckland"), /2027/);
   assert.equal(formatDate(undefined, now), "");
 });
 

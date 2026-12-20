@@ -58,6 +58,8 @@ function Focus() {
   const [showHidden, setShowHidden] = useState(false);
   const [limit, setLimit] = useState(40);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // One mutation observer only tracks its latest call, so a batch keeps its own busy flag.
+  const [bulkBusy, setBulkBusy] = useState(false);
   const setState = useSetItemState();
   const toast = useToast();
 
@@ -109,23 +111,35 @@ function Focus() {
     return next;
   });
   const bulk = (state: UserState, until: string | undefined, done: string) => {
+    if (bulkBusy) return;
     const targets = chosen.map((i) => ({ key: i.key, previous: i.override }));
+    setBulkBusy(true);
     // Settle every request, so items that did change can still be undone if others fail.
     void Promise.allSettled(targets.map((t) => setState.mutateAsync({ key: t.key, state, until }))).then((results) => {
+      setBulkBusy(false);
       const changed = targets.filter((_, n) => results[n].status === "fulfilled");
       const failed = targets.filter((_, n) => results[n].status === "rejected");
-      setSelected(new Set(failed.map((t) => t.key)));
+      // Drop only what changed; failures and anything selected meanwhile stay selected.
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const t of changed) next.delete(t.key);
+        return next;
+      });
       keepFocus();
       if (changed.length) {
         toast(`${done} ${plural(changed.length, "item")}`, "ok", {
           label: "Undo",
-          run: () => void Promise.allSettled(changed.map((t) =>
-            setState.mutateAsync({ key: t.key, state: t.previous?.state ?? null, until: t.previous?.until }),
-          )).then((undo) => {
-            const stuck = undo.filter((r) => r.status === "rejected").length;
-            if (stuck) toast(`Couldn't undo ${plural(stuck, "item")}. Try again from each item.`, "err");
-            else toast("Undone");
-          }),
+          run: () => {
+            setBulkBusy(true);
+            void Promise.allSettled(changed.map((t) =>
+              setState.mutateAsync({ key: t.key, state: t.previous?.state ?? null, until: t.previous?.until }),
+            )).then((undo) => {
+              setBulkBusy(false);
+              const stuck = undo.filter((r) => r.status === "rejected").length;
+              if (stuck) toast(`Couldn't undo ${plural(stuck, "item")}. Try again from each item.`, "err");
+              else toast("Undone");
+            });
+          },
         });
       }
       if (failed.length) {
@@ -220,13 +234,13 @@ function Focus() {
         {chosen.length > 0 && (
           <div role="region" aria-label="Bulk actions" className="seg-card sticky top-0 z-20 mb-2 flex flex-wrap items-center gap-2 rounded-xl p-2 text-sm">
             <span role="status" className="px-1 font-medium">{chosen.length} selected</span>
-            <button type="button" className="btn" disabled={setState.isPending} onClick={() => bulk("done", undefined, "Marked done:")}>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("done", undefined, "Marked done:")}>
               <Check aria-hidden="true" /> Mark done
             </button>
-            <button type="button" className="btn" disabled={setState.isPending} onClick={() => bulk("snoozed", addDays(1), "Snoozed for 1 day:")}>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("snoozed", addDays(1), "Snoozed for 1 day:")}>
               <Clock aria-hidden="true" /> Snooze 1 day
             </button>
-            <button type="button" className="btn" disabled={setState.isPending} onClick={() => bulk("dismissed", undefined, "Dismissed:")}>
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => bulk("dismissed", undefined, "Dismissed:")}>
               <X aria-hidden="true" /> Dismiss
             </button>
             <button type="button" className="btn" onClick={() => setSelected(new Set(shown.map((i) => i.key)))}>Select all {shown.length}</button>

@@ -57,7 +57,10 @@ export function formatDate(value?: string, now: Date = new Date(), timeZone?: st
   const d = new Date(dateOnly ? `${value}T00:00:00` : value);
   if (!/^\d{4}-\d{2}-\d{2}/.test(value) || Number.isNaN(d.getTime())) return value;
   const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-  if (d.getFullYear() !== now.getFullYear()) options.year = "numeric";
+  // Compare years where the date is shown: in a named zone, Dec 31 can already be Jan 1.
+  const zone = timeZone && !dateOnly ? timeZone : undefined;
+  const yearOf = (x: Date) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: zone }).format(x);
+  if (yearOf(d) !== yearOf(now)) options.year = "numeric";
   if (!dateOnly) {
     options.hour = "numeric";
     options.minute = "2-digit";

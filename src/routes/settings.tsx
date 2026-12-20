@@ -169,7 +169,10 @@ function Settings() {
           <TokenInput
             label="GitHub repositories (owner/name, optional)"
             value={p.githubRepos ?? []}
-            onCommit={(githubRepos) => update(i, { githubRepos: githubRepos.map((repo) => normalizeGithubRepo(repo) ?? repo) })}
+            onCommit={(githubRepos) => update(i, {
+              // A URL and an owner/name for the same repository become one entry.
+              githubRepos: [...new Set(githubRepos.map((repo) => normalizeGithubRepo(repo) ?? repo))],
+            })}
           />
           <div className="flex flex-wrap items-center gap-4 text-xs text-muted md:col-span-2">
             <span>Look through GitHub:</span>

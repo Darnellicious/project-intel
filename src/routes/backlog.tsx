@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { useBacklog, useRefresh } from "../lib/api";
+import { useBacklog, useOverview, useRefresh } from "../lib/api";
 import { useToast } from "../components/Toast";
 import { useDocumentTitle } from "../lib/title";
 import { BacklogCard } from "../components/BacklogCard";
@@ -16,6 +16,9 @@ function Backlog() {
   const [showClosed, setShowClosed] = useState(false);
   const refresh = useRefresh();
   const toast = useToast();
+  // A refresh started anywhere (header, a project, the schedule) keeps this button off.
+  const overview = useOverview();
+  const refreshing = refresh.isPending || !!overview.data?.projects.some((p) => p.refreshing);
   if (isLoading) return <LoadingState what="backlog candidates" />;
   if (error || !data) return <ErrorState title="Couldn't load backlog candidates" error={error} onRetry={() => void refetch()} />;
   const closed = (r: (typeof data)[number]) => r.override?.state === "done" || r.override?.state === "dismissed";
@@ -36,10 +39,10 @@ function Backlog() {
           <button
             type="button"
             className="btn"
-            disabled={refresh.isPending}
+            disabled={refreshing}
             onClick={() => refresh.mutate(undefined, { onSuccess: () => toast("Refreshing your projects"), onError: (e) => toast(e.message, "err") })}
           >
-            <RefreshCw aria-hidden="true" className={refresh.isPending ? "spin" : ""} /> Refresh all
+            <RefreshCw aria-hidden="true" className={refreshing ? "spin" : ""} /> {refreshing ? "Refreshing…" : "Refresh all"}
           </button>
         </div>
       ) : (
