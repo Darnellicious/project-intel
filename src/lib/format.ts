@@ -11,7 +11,24 @@ export function relTime(iso?: string): string {
   return `${d}d ago`;
 }
 
-export function dueLabel(due?: string): { text: string; tone: "overdue" | "soon" | "later" } | null {
+// "Updated 5m ago", or a plain sentence when a project has never been refreshed.
+export function updatedLabel(iso?: string): string {
+  return iso ? `Updated ${relTime(iso)}` : "Not refreshed yet";
+}
+
+export function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+// Short weekday + date for a snooze end, e.g. "Tue, Dec 22".
+export function shortDate(iso?: string): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+export function dueLabel(due?: string): { text: string; tone: "overdue" | "today" | "soon" | "later" } | null {
   if (!due) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -20,10 +37,10 @@ export function dueLabel(due?: string): { text: string; tone: "overdue" | "soon"
   d.setHours(0, 0, 0, 0);
   const days = Math.round((d.getTime() - today.getTime()) / 86400000);
   if (days < 0) return { text: `${-days}d overdue`, tone: "overdue" };
-  if (days === 0) return { text: "due today", tone: "overdue" };
-  if (days === 1) return { text: "due tomorrow", tone: "soon" };
-  if (days <= 7) return { text: `due in ${days}d`, tone: "soon" };
-  return { text: `due ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, tone: "later" };
+  if (days === 0) return { text: "Due today", tone: "today" };
+  if (days === 1) return { text: "Due tomorrow", tone: "soon" };
+  if (days <= 7) return { text: `Due in ${days}d`, tone: "soon" };
+  return { text: `Due ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, tone: "later" };
 }
 
 export function addDays(n: number): string {

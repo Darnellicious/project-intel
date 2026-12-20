@@ -1,12 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { AlertTriangle, CalendarClock, Inbox, Octagon, RefreshCw, Sparkles, User } from "lucide-react";
-import type { ItemKind, ProjectCard, ScoredItem } from "../../shared/types.ts";
-import { useOverview, useRefresh } from "../lib/api";
-import { relTime } from "../lib/format";
-import { HealthDot } from "../components/Badges";
+import { AlertTriangle, CalendarClock, Check, Inbox, Octagon, RefreshCw, Sparkles, User } from "lucide-react";
+import type { ItemKind, ProjectCard, RefreshRun, ScoredItem } from "../../shared/types.ts";
+import { useOverview, useRefresh, useRefreshSettings } from "../lib/api";
+import { relTime, updatedLabel } from "../lib/format";
+import { useDocumentTitle } from "../lib/title";
+import { ColorSwatch, HealthLabel } from "../components/Badges";
 import { ItemRow } from "../components/ItemRow";
+import { ErrorState, LoadingState } from "../components/PageState";
 import { SortableList } from "../components/SortableList";
 import { useToast } from "../components/Toast";
 
@@ -34,80 +36,120 @@ function matchStat(i: ScoredItem, k: StatKey): boolean {
 }
 
 const KINDS: ItemKind[] = ["action", "risk", "decision", "question", "milestone", "update"];
+const KIND_CHIP: Record<ItemKind, string> = {
+  action: "Actions", risk: "Risks", decision: "Decisions", question: "Questions", milestone: "Milestones", update: "Updates",
+};
+
+// The newest refresh run that covered this project, if it failed.
+function lastFailedRun(runs: RefreshRun[] | undefined, projectId: string): RefreshRun | undefined {
+  const latest = (runs ?? [])
+    .filter((r) => r.projectIds.length === 0 || r.projectIds.includes(projectId))
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  return latest?.status === "failed" ? latest : undefined;
+}
 
 function Focus() {
-  const { data, isLoading, error } = useOverview();
+  useDocumentTitle("Focus");
+  const { data, isLoading, error, refetch } = useOverview();
+  const runs = useRefreshSettings().data?.runs;
   const [project, setProject] = useState<string | null>(null);
   const [kinds, setKinds] = useState<Set<ItemKind>>(new Set());
   const [stat, setStat] = useState<StatKey | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [limit, setLimit] = useState(40);
 
-  const items = useMemo(() => {
+  // Rows that pass every filter except the stat tiles, so each tile's count matches the
+  // list you get when you click it.
+  const base = useMemo(() => {
     if (!data) return [];
     return data.items.filter(
       (i) =>
         (showHidden || !i.hidden) &&
         (!project || i.projectId === project) &&
-        (!kinds.size || kinds.has(i.kind)) &&
-        (!stat || matchStat(i, stat)),
+        (!kinds.size || kinds.has(i.kind)),
     );
-  }, [data, project, kinds, stat, showHidden]);
+  }, [data, project, kinds, showHidden]);
+  const items = useMemo(() => (stat ? base.filter((i) => matchStat(i, stat)) : base), [base, stat]);
 
-  if (isLoading) return <div className="p-8 text-muted">Loading…</div>;
-  if (error || !data) return <div className="p-8 text-red-600">Failed to load: {(error as Error)?.message}</div>;
+  if (isLoading) return <LoadingState what="your projects" />;
+  if (error || !data) {
+    return (
+      <ErrorState
+        title="Couldn't load your projects"
+        error={error}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   const hasData = data.projects.some((p) => p.lastRefreshed);
   const hiddenCount = data.items.filter((i) => i.hidden).length;
+  const presentKinds = KINDS.filter((k) => kinds.has(k) || data.items.some((i) => i.kind === k));
+  const filtered = !!project || kinds.size > 0 || !!stat;
+  const total = data.items.filter((i) => showHidden || !i.hidden).length;
+  const projectName = project ? data.projects.find((p) => p.id === project)?.name : undefined;
+  const clearFilters = () => { setProject(null); setKinds(new Set()); setStat(null); };
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+      <h1 className="sr-only">Focus: what needs you, first</h1>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label="Filter by status">
         {STATS.map((s) => {
-          const n = data.stats[s.key];
+          const n = base.filter((i) => matchStat(i, s.key)).length;
           const Icon = s.icon;
+          const on = stat === s.key;
           return (
             <button
               key={s.key}
               type="button"
-              onClick={() => setStat(stat === s.key ? null : s.key)}
-              className={clsx("stat-tile", stat === s.key && "active", s.hot && n > 0 && "stat-hot")}
+              aria-pressed={on}
+              onClick={() => setStat(on ? null : s.key)}
+              className={clsx("stat-tile", on && "active", s.hot && n > 0 && "stat-hot")}
             >
-              <div className="flex items-center gap-1.5 text-xs text-muted"><Icon className="size-3.5" />{s.label}</div>
+              <div className="flex items-center gap-1.5 text-xs text-muted">
+                {on ? <Check aria-hidden="true" className="size-3.5" /> : <Icon aria-hidden="true" className="size-3.5" />}{s.label}
+              </div>
               <div className="mt-0.5 text-2xl font-semibold tabular-nums">{n}</div>
             </button>
           );
         })}
       </div>
 
-      <section>
-        <div className="mb-2 section-title">Projects · by health</div>
+      <section aria-labelledby="projects-heading">
+        <h2 id="projects-heading" className="mb-2 section-title">Projects · by health</h2>
         <div className="grid gap-3 md:grid-cols-2">
           {data.projects.map((p) => (
-            <ProjectHealthCard key={p.id} p={p} selected={project === p.id} onSelect={() => setProject(project === p.id ? null : p.id)} />
+            <ProjectHealthCard key={p.id} p={p} failed={lastFailedRun(runs, p.id)} selected={project === p.id} onSelect={() => setProject(project === p.id ? null : p.id)} />
           ))}
         </div>
       </section>
 
-      <section>
+      <section aria-labelledby="queue-heading">
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <div className="section-title mr-2">Priority queue</div>
-          {KINDS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              className={clsx("chip-filter capitalize", kinds.has(k) && "on")}
-              onClick={() => {
-                const next = new Set(kinds);
-                next.has(k) ? next.delete(k) : next.add(k);
-                setKinds(next);
-              }}
-            >
-              {k}
-            </button>
-          ))}
-          {(project || kinds.size > 0 || stat) && (
-            <button type="button" className="chip-filter" onClick={() => { setProject(null); setKinds(new Set()); setStat(null); }}>
+          <h2 id="queue-heading" className="section-title mr-2">Priority queue</h2>
+          <div role="group" aria-label="Filter by kind" className="flex flex-wrap items-center gap-2">
+            {presentKinds.map((k) => {
+              const on = kinds.has(k);
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={on}
+                  className={clsx("chip-filter", on && "on")}
+                  onClick={() => {
+                    const next = new Set(kinds);
+                    if (on) next.delete(k);
+                    else next.add(k);
+                    setKinds(next);
+                  }}
+                >
+                  {on && <Check aria-hidden="true" className="size-3" />}{KIND_CHIP[k]}
+                </button>
+              );
+            })}
+          </div>
+          {filtered && (
+            <button type="button" className="chip-filter" onClick={clearFilters}>
               Clear filters
             </button>
           )}
@@ -116,11 +158,26 @@ function Focus() {
             Show done/snoozed ({hiddenCount})
           </label>
         </div>
+        {hasData && filtered && (
+          <p role="status" className="mb-2 text-xs text-muted">
+            Showing {items.length} of {total}
+            {projectName && <> · project: {projectName}</>}
+            {stat && <> · {STATS.find((s) => s.key === stat)?.label}</>}
+            {kinds.size > 0 && <> · {[...kinds].map((k) => KIND_CHIP[k]).join(", ")}</>}
+          </p>
+        )}
 
         {!hasData ? (
           <EmptyState hasProjects={data.projects.length > 0} />
+        ) : items.length === 0 && filtered ? (
+          <div className="seg-card flex flex-col items-center gap-3 rounded-xl p-8 text-center text-muted">
+            <p>No items match these filters.</p>
+            <button type="button" className="btn" onClick={clearFilters}>Clear filters</button>
+          </div>
         ) : items.length === 0 ? (
-          <div className="seg-card rounded-xl p-8 text-center text-muted">Nothing matches — you're clear here. 🎉</div>
+          <div className="seg-card rounded-xl p-8 text-center text-muted">
+            Nothing needs you right now.{hiddenCount > 0 && <> {hiddenCount} done or snoozed {hiddenCount === 1 ? "item is" : "items are"} hidden.</>}
+          </div>
         ) : (
           <div className="flex flex-col gap-2">
             <SortableList rows={items.slice(0, limit)}>
@@ -134,41 +191,50 @@ function Focus() {
           </div>
         )}
       </section>
-      <div className="pb-4 text-center text-[11px] text-muted">Data: {data.dataDir}</div>
     </div>
   );
 }
 
-function ProjectHealthCard({ p, selected, onSelect }: { p: ProjectCard; selected: boolean; onSelect: () => void }) {
+function ProjectHealthCard({ p, failed, selected, onSelect }: { p: ProjectCard; failed?: RefreshRun; selected: boolean; onSelect: () => void }) {
   const refresh = useRefresh();
   const toast = useToast();
   const stale = p.staleDays !== undefined && p.staleDays >= 3;
   return (
-    <div className={clsx("seg-card relative overflow-hidden rounded-xl p-4", selected && "ring-2 ring-teal-600")}>
-      <div className={`absolute inset-y-0 left-0 w-1 health-bar-${p.health}`} />
+    <div className={clsx("seg-card rounded-xl p-4", selected && "ring-2 ring-teal-700")}>
       <div className="flex items-start gap-2">
-        <HealthDot h={p.health} className="mt-1.5" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <Link to="/project/$id" params={{ id: p.id }} className="font-semibold hover:underline" style={{ color: p.color }}>
-              {p.name}
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <ColorSwatch color={p.color} className="size-2.5" />
+            <h3 className="min-w-0">
+              <Link to="/project/$id" params={{ id: p.id }} className="font-semibold hover:underline">
+                {p.name}
+              </Link>
+            </h3>
+            <HealthLabel h={p.health} />
           </div>
           <div className="mt-0.5 text-xs text-muted">
-            {p.refreshing ? <span className="pulse-ring">Refreshing…</span> : <>Updated {relTime(p.lastRefreshed)}</>}
-            {stale && !p.refreshing && <span className="ml-2 font-semibold text-amber-600">stale</span>}
+            {p.refreshing ? <span className="pulse-ring">Refreshing…</span> : updatedLabel(p.lastRefreshed)}
+            {stale && !p.refreshing && <span className="ml-2 font-semibold text-amber-800 dark:text-amber-400">Stale</span>}
           </div>
+          {failed && !p.refreshing && (
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-red-700 dark:text-red-400">
+              <AlertTriangle aria-hidden="true" className="size-3.5" />
+              <span>Last refresh failed {relTime(failed.finishedAt ?? failed.startedAt)}.</span>
+              <Link to="/settings" hash="refresh-runs" className="underline">See the error</Link>
+            </div>
+          )}
         </div>
         <button
           type="button"
           className="icon-btn"
           title={`Refresh ${p.name}`}
+          aria-label={`Refresh ${p.name}`}
           disabled={refresh.isPending || p.refreshing}
           onClick={() =>
-            refresh.mutate([p.id], { onSuccess: () => toast(`Refresh requested for ${p.name}`), onError: (e) => toast(e.message, "err") })
+            refresh.mutate([p.id], { onSuccess: () => toast(`Refreshing ${p.name}`), onError: (e) => toast(e.message, "err") })
           }
         >
-          <RefreshCw className={p.refreshing ? "spin" : ""} />
+          <RefreshCw aria-hidden="true" className={p.refreshing ? "spin" : ""} />
         </button>
       </div>
       {(p.healthReason || p.summary) && (
@@ -181,13 +247,17 @@ function ProjectHealthCard({ p, selected, onSelect }: { p: ProjectCard; selected
         <Count n={p.counts.decisions} label="decisions" />
         <Count n={p.counts.changes} label="changes" />
         <Count n={p.counts.backlog} label="backlog" />
-        <button type="button" className="chip-filter ml-auto" onClick={onSelect}>{selected ? "Show all" : "Filter queue"}</button>
+        <button type="button" className="chip-filter ml-auto" aria-pressed={selected} onClick={onSelect}>
+          {selected && <Check aria-hidden="true" className="size-3" />}{selected ? "Show all" : "Filter queue"}
+        </button>
       </div>
     </div>
   );
 }
 
+// Zero counts are left out so the numbers that matter stand out.
 function Count({ n, label, hot }: { n: number; label: string; hot?: boolean }) {
+  if (!n) return null;
   return (
     <span className={clsx("badge", hot && n > 0 ? "due-overdue" : "bg-surface text-muted")}>
       <b className="tabular-nums">{n}</b> {label}
@@ -201,20 +271,20 @@ function EmptyState({ hasProjects }: { hasProjects: boolean }) {
   return (
     <div className="seg-card flex flex-col items-center gap-3 rounded-xl p-10 text-center">
       <Inbox className="size-10 text-muted" />
-      <div className="text-lg font-semibold">No intel yet</div>
+      <h3 className="text-lg font-semibold">No intel yet</h3>
       {hasProjects ? (
         <>
           <p className="max-w-md text-sm text-muted">
-            Refresh asks Copilot to mine your email, Teams chats &amp; channels, meetings, SharePoint and ADO (plus any GitHub issues, discussions or Slack channels you turn on) for each project,
-            then writes a snapshot this dashboard prioritizes.
+            Refresh asks Copilot to read your project's mail, chats, meetings and work items, plus any GitHub or Slack sources
+            you turn on, and rank what needs you. It runs in the background and can take a few minutes.
           </p>
           <button
             type="button"
             className="btn btn-primary"
             disabled={refresh.isPending}
-            onClick={() => refresh.mutate(undefined, { onSuccess: () => toast("Refresh requested"), onError: (e) => toast(e.message, "err") })}
+            onClick={() => refresh.mutate(undefined, { onSuccess: () => toast("Refreshing your projects"), onError: (e) => toast(e.message, "err") })}
           >
-            <RefreshCw /> Refresh now
+            <RefreshCw aria-hidden="true" /> Refresh all
           </button>
         </>
       ) : (

@@ -12,9 +12,13 @@ interface Row {
   override?: ItemOverride;
 }
 
-export function SortableList<T extends Row>({ rows, children }: {
+export const REORDER_HINT = "Drag the grip or use the arrows to reorder. A moved item takes the priority of the place you move it to. Pinned items stay on top.";
+
+export function SortableList<T extends Row>({ rows, children, hint = true }: {
   rows: T[];
   children: (row: T, controls: ReactNode) => ReactNode;
+  /** Show the reorder hint above this list. Pages with several lists show it once instead. */
+  hint?: boolean;
 }) {
   const reorder = useReorderItem();
   const toast = useToast();
@@ -28,14 +32,14 @@ export function SortableList<T extends Row>({ rows, children }: {
     setDragKey(null);
     setDrop(null);
     reorder.mutate({ key, targetKey: target.key, position }, {
-      onSuccess: () => toast(`Order saved - priority ${target.priority ?? "P2"}`),
+      onSuccess: () => toast(`Moved. Its priority is now ${target.priority ?? "P2"}.`),
       onError: (e) => toast(e.message, "err"),
     });
   };
 
   return (
     <div className="flex flex-col gap-2" aria-busy={reorder.isPending}>
-      <p className="text-xs text-muted">Drag the grip or use the arrows to reorder and match the destination priority. Pinned items stay on top.</p>
+      {hint && <p className="text-xs text-muted">{REORDER_HINT}</p>}
       <span className="sr-only" role="status">{reorder.isPending ? "Saving order" : ""}</span>
       {rows.map((row, index) => (
         <div
@@ -61,11 +65,14 @@ export function SortableList<T extends Row>({ rows, children }: {
         >
           {children(row, (
             <div className="flex flex-col items-center">
+              {/* Pointer-only drag handle: kept out of the tab order and the accessibility tree,
+                  because the move up/down buttons below are the keyboard path. */}
               <button
                 type="button"
                 className="icon-btn drag-grip"
                 title={`Drag to reorder ${row.title}`}
-                aria-label={`Drag to reorder ${row.title}; use move buttons for keyboard access`}
+                tabIndex={-1}
+                aria-hidden="true"
                 draggable={!reorder.isPending}
                 disabled={reorder.isPending}
                 onDragStart={(event) => {

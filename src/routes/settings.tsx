@@ -1,41 +1,97 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, useBlocker } from "@tanstack/react-router";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import type { Project, ProjectsConfig, RefreshSettings } from "../../shared/types.ts";
 import { useConfig, usePackageRegistry, useRefresh, useRefreshSettings, useSaveConfig, useSavePackageRegistry, useSaveRefreshSettings } from "../lib/api";
 import { useToast } from "../components/Toast";
+import { ErrorState, LoadingState } from "../components/PageState";
+import { useDocumentTitle } from "../lib/title";
 import { ProjectDiscovery } from "../components/ProjectDiscovery";
 import { appendDiscoveredProject } from "../../shared/discovery";
 import { normalizeGithubRepo } from "../../shared/sources";
 
 export const Route = createFileRoute("/settings")({ component: Settings });
 
+// Inputs that keep a draft until blur report it here, so the unsaved-changes warning
+// also covers text typed into a field that hasn't been left yet.
+const PendingDrafts = createContext<(id: string, pending: boolean) => void>(() => {});
+
+function usePendingDraft(pending: boolean) {
+  const id = useId();
+  const report = useContext(PendingDrafts);
+  const latest = useRef(report);
+  useEffect(() => { latest.current = report; });
+  useEffect(() => { latest.current(id, pending); }, [id, pending]);
+  useEffect(() => () => latest.current(id, false), [id]);
+}
+
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `project-${Date.now()}`;
 
 function Settings() {
-  const { data } = useConfig();
+  useDocumentTitle("Settings");
+  const { data, error, refetch } = useConfig();
   const save = useSaveConfig();
   const toast = useToast();
   const [cfg, setCfg] = useState<ProjectsConfig | null>(null);
+  // The last configuration the server confirmed, to tell when there are unsaved edits.
+  const [saved, setSaved] = useState<ProjectsConfig | null>(null);
   const [discoverySaving, setDiscoverySaving] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
+  const reportDraft = useCallback((id: string, pending: boolean) => {
+    setDrafts((current) => {
+      if (current.has(id) === pending) return current;
+      const next = new Set(current);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    if (data && !cfg) setCfg({ me: data.me, projects: data.projects });
+    if (data && !cfg) {
+      const loaded = { me: data.me, projects: data.projects };
+      setCfg(loaded);
+      setSaved(loaded);
+    }
   }, [data, cfg]);
 
-  if (!cfg || !data) return <div className="p-8 text-muted">Loading…</div>;
+  const dirty = drafts.size > 0 || (!!cfg && !!saved && JSON.stringify(cfg) !== JSON.stringify(saved));
+  useBlocker({
+    disabled: !dirty,
+    enableBeforeUnload: dirty,
+    shouldBlockFn: () => !window.confirm("You have unsaved project settings. Leave without saving?"),
+  });
+
+  if (error && !data) return <ErrorState title="Couldn't load your settings" error={error} onRetry={() => void refetch()} />;
+  if (!cfg || !data) return <LoadingState what="settings" />;
 
   const update = (i: number, patch: Partial<Project>) =>
     setCfg({ ...cfg, projects: cfg.projects.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const unnamed = cfg.projects.filter((p) => !p.name.trim()).length;
+  const sep = data.dataDir.includes("\\") && !data.dataDir.includes("/") ? "\\" : "/";
+  const saveProjects = () => {
+    if (unnamed) {
+      setShowErrors(true);
+      toast(`Give ${unnamed === 1 ? "the new project" : `all ${unnamed} new projects`} a name, or remove ${unnamed === 1 ? "it" : "them"}, before saving.`, "err");
+      return;
+    }
+    const projects = cfg.projects.map((p) => ({ ...p, id: p.id || slug(p.name) }));
+    save.mutate({ ...cfg, projects }, {
+      onSuccess: (c) => { setCfg(c); setSaved(c); setShowErrors(false); toast("Projects saved"); },
+      onError: (e) => toast(e.message, "err"),
+    });
+  };
 
   return (
+    <PendingDrafts.Provider value={reportDraft}>
     <div className="flex flex-col gap-4">
-      <RefreshAutomationSettings />
-      <PackageRegistrySettings />
-      <div className="flex items-center gap-2">
-        <div className="section-title">Tracked projects</div>
-        <span className="text-xs text-muted">{data.dataDir}\intel-config.json</span>
+      <h1 className="text-lg font-semibold">Settings</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="section-title">You and your projects</h2>
+        <span className="text-xs text-muted break-all">Saved in {data.dataDir}{sep}intel-config.json</span>
+        {dirty && <span role="status" className="text-xs font-semibold text-amber-800 dark:text-amber-400">Unsaved changes</span>}
         <div className="ml-auto flex gap-2">
           <button
             type="button"
@@ -44,26 +100,18 @@ function Settings() {
               setCfg({ ...cfg, projects: [...cfg.projects, { id: "", name: "", keywords: [], channels: [], active: true, lookbackDays: 14 }] })
             }
           >
-            <Plus /> Add project
+            <Plus aria-hidden="true" /> Add project
           </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={save.isPending || discoverySaving}
-            onClick={() => {
-              const projects = cfg.projects.filter((p) => p.name.trim()).map((p) => ({ ...p, id: p.id || slug(p.name) }));
-              save.mutate({ ...cfg, projects }, { onSuccess: (c) => { setCfg(c); toast("Saved"); }, onError: (e) => toast(e.message, "err") });
-            }}
+            onClick={saveProjects}
           >
-            <Save /> Save
+            <Save aria-hidden="true" /> Save projects
           </button>
         </div>
       </div>
-
-      <ProjectDiscovery configSaving={save.isPending} onSavingChange={setDiscoverySaving} onSaved={(project) => {
-        setCfg((current) => current ? appendDiscoveredProject(current, project) : current);
-        toast("Project saved");
-      }} />
 
       <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
         <Field label="Your name (used to detect items you own)">
@@ -74,18 +122,36 @@ function Settings() {
         </Field>
       </div>
 
-      {cfg.projects.map((p, i) => (
+      {cfg.projects.map((p, i) => {
+        const nameMissing = showErrors && !p.name.trim();
+        const label = p.name.trim() || "new project";
+        return (
         <div key={i} className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
           <div className="flex items-center gap-2 md:col-span-2">
-            <input type="color" value={p.color || "#0f766e"} onChange={(e) => update(i, { color: e.target.value })} className="size-7 rounded" title="Color" />
-            <input className="field font-semibold" placeholder="Project name" value={p.name} onChange={(e) => update(i, { name: e.target.value })} />
+            <input type="color" value={p.color || "#0f766e"} onChange={(e) => update(i, { color: e.target.value })} className="size-7 rounded"
+              title="Project colour" aria-label={`Colour for ${label}`} />
+            <input className="field font-semibold" placeholder="Project name" aria-label="Project name" value={p.name}
+              aria-invalid={nameMissing || undefined} aria-describedby={nameMissing ? `name-error-${i}` : undefined}
+              onChange={(e) => update(i, { name: e.target.value })} />
             <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
               <input type="checkbox" checked={p.active} onChange={(e) => update(i, { active: e.target.checked })} /> Active
             </label>
-            <button type="button" className="icon-btn" title="Remove" onClick={() => setCfg({ ...cfg, projects: cfg.projects.filter((_, j) => j !== i) })}>
-              <Trash2 />
+            <button type="button" className="icon-btn" title={`Remove ${label}`} aria-label={`Remove ${label}`}
+              onClick={() => {
+                const removed = p;
+                setCfg({ ...cfg, projects: cfg.projects.filter((_, j) => j !== i) });
+                toast(`Removed ${label}. Save projects to make it permanent.`, "ok", {
+                  label: "Undo",
+                  run: () => setCfg((current) => current && {
+                    ...current,
+                    projects: [...current.projects.slice(0, i), removed, ...current.projects.slice(i)],
+                  }),
+                });
+              }}>
+              <Trash2 aria-hidden="true" />
             </button>
           </div>
+          {nameMissing && <p id={`name-error-${i}`} className="text-xs text-red-700 dark:text-red-400 md:col-span-2">Name required.</p>}
           <Field label="Description" wide>
             <textarea className="field" rows={2} value={p.description ?? ""} onChange={(e) => update(i, { description: e.target.value })} />
           </Field>
@@ -98,8 +164,8 @@ function Settings() {
           <Field label="Key people (comma-separated)">
             <CommaSeparatedInput value={p.people ?? []} onCommit={(people) => update(i, { people })} />
           </Field>
-          <Field label="Lookback days">
-            <input className="field" type="number" min={1} max={90} value={p.lookbackDays ?? 14} onChange={(e) => update(i, { lookbackDays: Number(e.target.value) || 14 })} />
+          <Field label="Lookback days (1 to 90)">
+            <LookbackInput value={p.lookbackDays ?? 14} onCommit={(lookbackDays) => update(i, { lookbackDays })} />
           </Field>
           <Field label="ADO hints (org/project/area path/tags/query)" wide>
             <input className="field" value={p.adoHints ?? ""} onChange={(e) => update(i, { adoHints: e.target.value })} />
@@ -121,27 +187,63 @@ function Settings() {
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={p.githubDiscussions === true} onChange={(e) => update(i, { githubDiscussions: e.target.checked })} /> Discussions
             </label>
-            {githubWarning(p) && <span className="text-amber-600">{githubWarning(p)}</span>}
+            {githubWarning(p) && <span className="text-amber-800 dark:text-amber-400">{githubWarning(p)}</span>}
           </div>
-          {p.id && <div className="text-[11px] text-muted md:col-span-2">id: {p.id}</div>}
+          {p.id && <div className="text-xs text-muted md:col-span-2">ID: {p.id}</div>}
         </div>
-      ))}
+        );
+      })}
+
+      <ProjectDiscovery configSaving={save.isPending} onSavingChange={setDiscoverySaving} onSaved={(project) => {
+        // Discovery saves on the server itself, so it counts as saved here too.
+        setCfg((current) => current ? appendDiscoveredProject(current, project) : current);
+        setSaved((current) => current ? appendDiscoveredProject(current, project) : current);
+        toast("Project saved");
+      }} />
+
+      <RefreshAutomationSettings />
+      <PackageRegistrySettings />
     </div>
+    </PendingDrafts.Provider>
+  );
+}
+
+// Keeps what you type, then clamps to 1 to 90 when you leave the field.
+function LookbackInput({ value, onCommit }: { value: number; onCommit: (days: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  usePendingDraft(text !== String(value));
+  return (
+    <input
+      className="field"
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={90}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        const n = Math.round(Number(text));
+        const days = Number.isFinite(n) && text.trim() !== "" ? Math.min(90, Math.max(1, n)) : value;
+        setText(String(days));
+        if (days !== value) onCommit(days);
+      }}
+    />
   );
 }
 
 function PackageRegistrySettings() {
-  const { data, error } = usePackageRegistry();
+  const { data, error, refetch } = usePackageRegistry();
   const save = useSavePackageRegistry();
   const toast = useToast();
   const [provider, setProvider] = useState<"npm" | "azure-artifacts" | null>(null);
   const [feed, setFeed] = useState("");
 
-  if (error) return <div className="seg-card rounded-xl p-4 text-red-500">Package registry: {error.message}</div>;
-  if (!data) return <div className="text-muted">Loading package registry...</div>;
+  if (error) return <ErrorState title="Couldn't load the package registry setting" error={error} onRetry={() => void refetch()} />;
+  if (!data) return <LoadingState what="package registry" />;
   if (!data.available) return (
     <div className="seg-card rounded-xl p-4">
-      <div className="section-title">Package registry (optional)</div>
+      <h2 className="section-title">Package registry (optional)</h2>
       <p className="mt-2 text-xs text-muted">
         Available only when running from a Project Intel source checkout. Prebuilt plugins do not install npm dependencies.
       </p>
@@ -152,7 +254,7 @@ function PackageRegistrySettings() {
   return (
     <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
       <div className="flex flex-wrap items-center gap-2 md:col-span-2">
-        <div className="section-title">Package registry (optional)</div>
+        <h2 className="section-title">Package registry (optional)</h2>
         <button type="button" className="btn btn-primary ml-auto" disabled={save.isPending || !selected || (selected === "azure-artifacts" && !feedUrl.trim())}
           onClick={() => save.mutate(selected === "npm" ? "https://registry.npmjs.org/" : feedUrl, {
             onSuccess: () => { setProvider(null); toast("Source checkout package registry saved"); },
@@ -180,7 +282,9 @@ function PackageRegistrySettings() {
           onChange={(e) => { setProvider("azure-artifacts"); setFeed(e.target.value); }} />
       </Field>}
       <p className="text-xs text-muted break-all md:col-span-2">Configuration file: {data.file}</p>
-      <p className="text-xs text-muted md:col-span-2">
+      <details className="text-xs text-muted md:col-span-2">
+        <summary className="cursor-pointer font-medium text-fg">Azure Artifacts setup details</summary>
+        <p className="mt-2">
         Use the registry URL from Azure Artifacts' Connect to feed instructions. The plugin bundles Microsoft's
         {" "}<code>artifacts-npm-credprovider</code> and a target-specific runtime (Windows x64 or glibc Linux x64/ARM64).
         Windows setup:
@@ -192,13 +296,14 @@ function PackageRegistrySettings() {
         No provider download or global installation is needed. Credentials stay in user-level npm configuration; do not enter them here or commit them.
         {" "}<a className="underline" href="https://learn.microsoft.com/en-us/azure/devops/artifacts/npm/npmrc?view=azure-devops" target="_blank" rel="noreferrer">Authentication setup</a>.
         This setting does not configure Copilot CLI or MCP authentication.
-      </p>
+        </p>
+      </details>
     </div>
   );
 }
 
 function RefreshAutomationSettings() {
-  const { data, error } = useRefreshSettings();
+  const { data, error, refetch } = useRefreshSettings();
   const save = useSaveRefreshSettings();
   const refresh = useRefresh();
   const toast = useToast();
@@ -207,19 +312,19 @@ function RefreshAutomationSettings() {
     if (data && !settings) setSettings(data.settings);
   }, [data, settings]);
 
-  if (error) return <div className="seg-card rounded-xl p-4 text-red-500">Refresh settings: {error.message}</div>;
-  if (!settings || !data) return <div className="text-muted">Loading refresh settings...</div>;
+  if (error) return <ErrorState title="Couldn't load refresh settings" error={error} onRetry={() => void refetch()} />;
+  if (!settings || !data) return <LoadingState what="refresh settings" />;
   const update = (patch: Partial<RefreshSettings>) => setSettings({ ...settings, ...patch });
 
   return (
     <div className="seg-card grid gap-3 rounded-xl p-4 md:grid-cols-2">
       <div className="flex flex-wrap items-center gap-2 md:col-span-2">
-        <div className="section-title">Refresh automation</div>
+        <h2 className="section-title">Refresh automation</h2>
         <div className="ml-auto flex gap-2">
           <button type="button" className="btn" disabled={refresh.isPending} onClick={() => refresh.mutate(undefined, {
-            onSuccess: () => toast("Refresh dispatched using saved settings"),
+            onSuccess: () => toast("Refreshing with your saved settings"),
             onError: (e) => toast(e.message, "err"),
-          })}>Run now</button>
+          })}>Refresh now</button>
           <button type="button" className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate(settings, {
             onSuccess: (result) => { setSettings(result.settings); toast("Refresh settings saved"); },
             onError: (e) => toast(e.message, "err"),
@@ -228,7 +333,7 @@ function RefreshAutomationSettings() {
       </div>
       <p className="text-xs text-muted md:col-span-2">
         Project Intel schedules Copilot refreshes only while its server or extension is running.
-        This does not create a Copilot desktop automation or import its history. Run now uses saved settings.
+        This does not create a Copilot desktop automation or import its history. Refresh now uses saved settings.
       </p>
       <label className="flex items-center gap-2 text-xs text-muted md:col-span-2">
         <input type="checkbox" checked={settings.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
@@ -257,8 +362,8 @@ function RefreshAutomationSettings() {
         Next scheduled run: {data.nextRun ? new Date(data.nextRun).toLocaleString() : "Disabled"} (saved schedule).
         Missed runs are not replayed.
       </div>
-      <div className="flex flex-col gap-2 md:col-span-2">
-        <div className="section-title">Recent refresh runs</div>
+      <div id="refresh-runs" className="flex flex-col gap-2 md:col-span-2">
+        <h3 className="section-title">Recent refreshes</h3>
         <p className="text-xs text-muted">
           Dispatched means sent to the host conversation, not verified completion. Completed means the standalone agent validated its snapshots.
           A running record can remain after a server interruption; inspect the owning session before retrying.
@@ -268,7 +373,7 @@ function RefreshAutomationSettings() {
           <div key={run.id} className="rounded border border-line p-2 text-xs">
             <div>{new Date(run.startedAt).toLocaleString()} · {run.trigger} · <strong>{run.status}</strong> · {run.projectIds.join(", ") || "All active projects"}</div>
             {run.finishedAt && <div className="text-muted">Finished: {new Date(run.finishedAt).toLocaleString()}</div>}
-            {run.error && <div className="whitespace-pre-wrap text-red-500">{run.error}</div>}
+            {run.error && <div className="whitespace-pre-wrap text-red-700 dark:text-red-400">{run.error}</div>}
           </div>
         ))}
       </div>
@@ -277,9 +382,13 @@ function RefreshAutomationSettings() {
 }
 
 function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (values: string[]) => void }) {
-  const [text, setText] = useState(value.join(", "));
+  // Sync on the joined text, not the array: callers pass a fresh [] fallback on each
+  // render, and resetting on identity would erase what the user is typing.
+  const joined = value.join(", ");
+  const [text, setText] = useState(joined);
 
-  useEffect(() => setText(value.join(", ")), [value]);
+  useEffect(() => setText(joined), [joined]);
+  usePendingDraft(list(text).join(", ") !== joined);
 
   return (
     <input
