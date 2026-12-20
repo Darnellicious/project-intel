@@ -3,10 +3,12 @@ import { test, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseColor } from "../src/lib/theme.ts";
-import { dueLabel, plural, updatedLabel } from "../src/lib/format.ts";
+import { dueLabel, formatDate, plural, updatedLabel } from "../src/lib/format.ts";
+import { previewSchedule } from "../src/lib/schedule.ts";
 import { ApiError, req, statusMessage } from "../src/lib/api.ts";
 import { ErrorState } from "../src/components/PageState.tsx";
-import { HealthLabel } from "../src/components/Badges.tsx";
+import { HealthLabel, KindBadge } from "../src/components/Badges.tsx";
+import { Menu } from "../src/components/Menu.tsx";
 
 test("parseColor treats transparent colours as unknown instead of black", () => {
   assert.equal(parseColor("rgba(0, 0, 0, 0)"), null);
@@ -74,4 +76,41 @@ test("health is spelled out in words, not only a colour", () => {
   const html = renderToStaticMarkup(createElement(HealthLabel, { h: "red" }));
   assert.match(html, /At risk/);
   assert.match(html, /Health: /);
+});
+
+test("formatDate shows one format for dates, keeps the year only when it differs, and leaves other text alone", () => {
+  const now = new Date(2026, 11, 20);
+  const thisYear = formatDate("2026-12-18", now);
+  assert.match(thisYear, /18/);
+  assert.doesNotMatch(thisYear, /2026/);
+  assert.match(formatDate("2025-03-04", now), /2025/);
+  assert.match(formatDate("2026-12-18T14:30:00Z", now), /\d{1,2}:\d{2}/);
+  assert.equal(formatDate("last Tuesday", now), "last Tuesday");
+  assert.equal(formatDate(undefined, now), "");
+});
+
+test("previewSchedule checks the schedule like the server and lists the next runs", () => {
+  const now = new Date("2026-12-21T12:00:00Z");
+  const ok = previewSchedule("0 9 * * 1-5", "UTC", 3, now);
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.runs.map((r) => new Date(r).toISOString()), ["2026-12-22T09:00:00.000Z", "2026-12-23T09:00:00.000Z", "2026-12-24T09:00:00.000Z"]);
+  const fields = previewSchedule("0 9 * *", "UTC", 3, now);
+  assert.ok(!fields.ok && /five fields/.test(fields.error));
+  const zone = previewSchedule("0 9 * * *", "Mars/Olympus", 3, now);
+  assert.ok(!zone.ok && /isn't a timezone/.test(zone.error));
+  const empty = previewSchedule("0 9 * * *", " ", 3, now);
+  assert.ok(!empty.ok && /timezone/.test(empty.error));
+});
+
+test("kinds are named in words, and menus start closed with the right ARIA", () => {
+  assert.match(renderToStaticMarkup(createElement(KindBadge, { kind: "risk" })), /Risk/);
+  const html = renderToStaticMarkup(createElement(Menu, {
+    label: "Snooze: Ship it",
+    icon: null,
+    items: [{ label: "Snooze for 1 day", onSelect: () => {} }],
+  }));
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-label="Snooze: Ship it"/);
+  assert.doesNotMatch(html, /role="menu"/);
 });

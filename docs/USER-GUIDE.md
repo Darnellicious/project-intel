@@ -19,7 +19,9 @@ decisions, and treat missing access as missing evidence rather than completion.
 ## Configure tracked projects
 
 Open **Settings** in the top navigation. Changes are local until you click **Save projects**; Settings shows "Unsaved changes" and asks before you leave with edits unsaved.
-Comma-separated fields commit their edited list when focus leaves the input.
+List fields (aliases, keywords, channels, people, repositories) show each entry as a
+chip: type and press Enter or a comma to add one, and use a chip's remove button or
+Backspace in the empty box to take one off.
 
 | Field | Purpose |
 | --- | --- |
@@ -167,6 +169,9 @@ a five-field cron schedule, an IANA timezone, the absolute path to the refresh p
 (`REFRESH.md` by default), and an absolute history directory on the server host.
 Click **Save refresh settings** separately from saving tracked projects. The playbook must
 already exist and be readable. **Refresh now** uses the saved settings.
+As you type, the page checks the schedule and timezone and shows the next three run
+times; the timezone box suggests names as you type. Unsaved refresh settings count
+toward the page's unsaved-changes warning.
 
 Scheduling is disabled by default. When enabled, Project Intel dispatches refreshes for
 all active projects through Copilot while its standalone server or extension process is
@@ -262,14 +267,24 @@ snapshot, items are not marked new. The project detail view shows all item kinds
 
 ## Triage without changing the source
 
-| Control | Local result |
-| --- | --- |
-| Pin | Keeps an item at the top of the queue |
-| Unpin | Clears its pin override |
-| Snooze 1 day / 1 week | Hides it until the selected local deadline |
-| Mark done | Hides it using a user override, without resolving the external request |
-| Dismiss | Hides it as not relevant |
-| Reset triage | Removes the local state override |
+Each row shows **Mark done**, a **Snooze** menu and a **More actions** menu.
+
+| Control | Where | Local result |
+| --- | --- | --- |
+| Mark done | Row | Hides it using a user override, without resolving the external request |
+| Snooze 1 day / 3 days / 1 week | Snooze menu | Hides it until the selected local deadline |
+| Pin / Unpin | More actions | Keeps an item at the top of the queue, or clears that |
+| Dismiss | More actions | Hides it as not relevant |
+| Ask Copilot to draft a follow-up | More actions | Sends a follow-up request to the chat |
+| Reset triage | More actions | Removes the local state override |
+
+Every triage confirmation offers **Undo**. On Focus, tick rows to **Mark done**,
+**Snooze 1 day** or **Dismiss** several at once, also with Undo.
+
+Keyboard shortcuts on Focus: press `j` to reach the first item, then `j` / `k` to move,
+`d` done, `s` snooze 1 day, `w` snooze 1 week, `p` pin or unpin, `x` dismiss, and
+`Space` to select an item for bulk actions. The **Keyboard shortcuts** link above the
+queue lists them.
 
 Use **Show done/snoozed** on Focus to include hidden rows, including dismissed items
 and source-completed items. A source `status: "done"` remains hidden even after
@@ -282,7 +297,8 @@ reset-all-manual-order button.
 ### Reorder items
 
 Drag the grip or use the up/down buttons. A move adopts the destination row's priority
-(P2 if unset) and saves relative order. It works in Focus, project item groups, and
+(P2 if unset) and saves relative order. While you drag, the drop line shows the
+priority the item will take, and the up/down buttons say so when a move would change it. It works in Focus, project item groups, and
 backlog lists, including filtered views.
 
 Item and backlog orders are separate. New rows retain slots from their default

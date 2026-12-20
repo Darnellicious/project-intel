@@ -48,3 +48,19 @@ export function addDays(n: number): string {
   d.setDate(d.getDate() + n);
   return d.toISOString();
 }
+
+// One date format everywhere: "Dec 18" this year, "Dec 18, 2025" otherwise, plus the
+// time when the value has one. Text that isn't a date is shown as it is.
+export function formatDate(value?: string, now: Date = new Date()): string {
+  if (!value) return "";
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const d = new Date(dateOnly ? `${value}T00:00:00` : value);
+  if (!/^\d{4}-\d{2}-\d{2}/.test(value) || Number.isNaN(d.getTime())) return value;
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+  if (d.getFullYear() !== now.getFullYear()) options.year = "numeric";
+  if (!dateOnly) {
+    options.hour = "numeric";
+    options.minute = "2-digit";
+  }
+  return d.toLocaleString(undefined, options);
+}

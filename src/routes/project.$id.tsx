@@ -3,9 +3,9 @@ import { useState } from "react";
 import { ArrowLeft, ExternalLink, RefreshCw } from "lucide-react";
 import type { ItemKind, Source } from "../../shared/types.ts";
 import { ApiError, useProject, useRefresh } from "../lib/api";
-import { updatedLabel } from "../lib/format";
+import { formatDate, updatedLabel } from "../lib/format";
 import { useDocumentTitle } from "../lib/title";
-import { ColorSwatch, HealthLabel, SourceLinks } from "../components/Badges";
+import { ColorSwatch, HealthLabel, SourceGroups, SourceLinks } from "../components/Badges";
 import { ItemRow } from "../components/ItemRow";
 import { BacklogCard } from "../components/BacklogCard";
 import { ErrorState, LoadingState } from "../components/PageState";
@@ -76,7 +76,7 @@ function ProjectPage() {
             </div>
             <div className="text-xs text-muted">
               {card.refreshing || refresh.isPending ? <span className="pulse-ring">Refreshing…</span> : updatedLabel(card.lastRefreshed)}
-              {data.previousDate && <> · compared with {data.previousDate}</>}
+              {data.previousDate && <> · compared with {formatDate(data.previousDate)}</>}
               {snapshot?.windowDays && <> · last {snapshot.windowDays} days</>}
             </div>
           </div>
@@ -93,15 +93,13 @@ function ProjectPage() {
         {snapshot?.summary ? <p className="mt-2 whitespace-pre-line text-sm">{snapshot.summary}</p> : !snapshot && <p className="mt-3 text-sm text-muted">No intel yet. Refresh this project to collect it.</p>}
       </div>
 
-      <ProjectNotes key={project.id} id={project.id} />
-
       {snapshot && snapshot.changes.length > 0 && (
         <section>
           <h2 className="mb-2 section-title">What changed since the last refresh</h2>
           <ul className="seg-card flex flex-col gap-2 rounded-xl p-4">
             {snapshot.changes.map((c, i) => (
               <li key={i} className="text-sm">
-                <div>{c.date && <span className="mr-2 text-xs text-muted">{c.date}</span>}{c.text}</div>
+                <div>{c.date && <span className="mr-2 text-xs text-muted">{formatDate(c.date)}</span>}{c.text}</div>
                 <div className="mt-1"><SourceLinks sources={resolve(c.sourceIds)} max={3} /></div>
               </li>
             ))}
@@ -143,6 +141,9 @@ function ProjectPage() {
         </section>
       )}
 
+      {/* Your own notes come after the generated intel, so the intel stays above the fold. */}
+      <ProjectNotes key={project.id} id={project.id} />
+
       {snapshot && (
         <div className="grid gap-4 md:grid-cols-3">
           <section className="seg-card rounded-xl p-4">
@@ -170,7 +171,7 @@ function ProjectPage() {
           <section className="seg-card rounded-xl p-4">
             <h2 className="mb-2 section-title">Refresh history</h2>
             <ul className="flex flex-col gap-1 text-sm text-muted">
-              {data.history.slice(0, 10).map((h) => <li key={h}>{h}</li>)}
+              {data.history.slice(0, 10).map((h) => <li key={h}>{formatDate(h)}</li>)}
             </ul>
           </section>
         </div>
@@ -179,7 +180,7 @@ function ProjectPage() {
       {snapshot && snapshot.sources.length > 0 && (
         <section>
           <h2 className="mb-2 section-title">All sources ({snapshot.sources.length})</h2>
-          <div className="seg-card rounded-xl p-4"><SourceLinks sources={snapshot.sources} max={200} /></div>
+          <SourceGroups sources={snapshot.sources} />
         </section>
       )}
       {snapshot && (snapshot.artifacts?.length ?? 0) > 0 && (
@@ -194,7 +195,7 @@ function ProjectPage() {
                 {artifact.type && <span className="ml-2 text-xs text-muted">{artifact.type}</span>}
                 {artifact.discoveries.map((discovery, i) => (
                   <div className="mt-1" key={i}>
-                    <span className="text-xs text-muted">Discovered {discovery.discoveredAt} · </span>
+                    <span className="text-xs text-muted">Discovered {formatDate(discovery.discoveredAt)} · </span>
                     <SourceLinks sources={[{ ...discovery.source, url: safeLink(discovery.source.url) }]} />
                   </div>
                 ))}

@@ -77,21 +77,25 @@ button:disabled { opacity: 0.55; }
   box-shadow: none;
 }
 .is-pinned {
-  border-color: color-mix(in srgb, var(--amber) 65%, var(--color-line));
-  background: color-mix(in srgb, var(--amber) 7%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--teal) 55%, var(--color-line));
+  background: color-mix(in srgb, var(--teal) 5%, var(--card-bg));
 }
+.is-selected { box-shadow: 0 0 0 2px var(--accent-fg); }
 
 .badge {
   display: inline-flex; align-items: center; gap: 4px;
   border-radius: 999px; padding: 1px 8px; font-size: 12px; line-height: 18px; white-space: nowrap;
 }
-/* Light foregrounds are 700/800 shades so 12px badge text stays at or above 4.5:1 on its tint. */
-.pri-p0 { background: color-mix(in srgb, var(--red) 18%, transparent); color: #b91c1c; }
-.dark .pri-p0 { color: #f87171; }
-.pri-p1 { background: color-mix(in srgb, var(--amber) 22%, transparent); color: #92400e; }
-.dark .pri-p1 { color: var(--amber); }
-.pri-p2 { background: color-mix(in srgb, var(--cyan) 18%, transparent); color: #155e75; }
-.dark .pri-p2 { color: var(--cyan); }
+/* Priority is one hue, strongest first, so it never competes with the red and amber that
+   mean "late" or "blocked". All pairs stay at or above 4.5:1 at 12px. */
+.pri-p0 { background: var(--ink); color: #fff; }
+.dark .pri-p0 { background: #5eead4; color: var(--ink); }
+.pri-p1 { background: color-mix(in srgb, var(--teal) 16%, transparent); color: #115e59; }
+.dark .pri-p1 { color: #5eead4; }
+.pri-p2 { background: var(--color-surface); color: var(--color-muted); border: 1px solid var(--color-line); }
+/* Red is kept for things that are late or stuck: overdue, blocked, at-risk health. */
+.badge-alert { background: color-mix(in srgb, var(--red) 14%, transparent); color: #b91c1c; font-weight: 600; }
+.dark .badge-alert { color: #f87171; }
 .badge-new { background: var(--teal); color: #fff; font-weight: 600; }
 .badge-neutral { background: var(--color-surface); color: var(--color-muted); border: 1px solid var(--color-line); }
 .due-overdue { background: var(--red); color: #fff; font-weight: 600; }
@@ -100,14 +104,9 @@ button:disabled { opacity: 0.55; }
 .dark .due-soon { color: var(--amber); }
 .due-later { background: var(--color-surface); color: var(--color-muted); }
 
-.kind-action { background: color-mix(in srgb, #2563eb 14%, transparent); color: #1d4ed8; }
-.kind-decision { background: color-mix(in srgb, #7c3aed 14%, transparent); color: #6d28d9; }
-.kind-risk { background: color-mix(in srgb, var(--red) 14%, transparent); color: #b91c1c; }
-.kind-question { background: color-mix(in srgb, var(--amber) 16%, transparent); color: #92400e; }
-.kind-milestone { background: color-mix(in srgb, var(--emerald) 14%, transparent); color: #065f46; }
-.kind-update { background: var(--color-surface); color: var(--color-muted); }
-.dark .kind-action { color: #60a5fa; } .dark .kind-decision { color: #a78bfa; } .dark .kind-question { color: var(--amber); }
-.dark .kind-risk { color: #f87171; } .dark .kind-milestone { color: #34d399; }
+/* Kinds are told apart by icon and word, in neutral colours. */
+.kind-badge { background: var(--color-surface); color: var(--color-fg); border: 1px solid var(--color-line); }
+.kind-badge svg { width: 12px; height: 12px; color: var(--color-muted); }
 
 .health-green { background: #16a34a; box-shadow: 0 0 0 3px color-mix(in srgb, #16a34a 25%, transparent); }
 .health-yellow { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 25%, transparent); }
@@ -140,6 +139,13 @@ a.src-chip:hover { color: var(--accent-fg); border-color: var(--accent-fg); }
 }
 .sortable-row.drop-before::before { top: -5px; }
 .sortable-row.drop-after::after { bottom: -5px; }
+/* While dragging, say what priority the item will take where it lands. */
+.drop-label {
+  position: absolute; right: 8px; z-index: 3; pointer-events: none;
+  background: var(--teal); color: #fff; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 18px;
+}
+.drop-before > .drop-label { top: -14px; }
+.drop-after > .drop-label { bottom: -14px; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; padding: 6px 12px;
@@ -189,8 +195,35 @@ a.src-chip:hover { color: var(--accent-fg); border-color: var(--accent-fg); }
 .spin { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Menus (Snooze, More) */
+.menu-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 180px;
+  background: var(--card-bg); color: var(--color-fg); border: 1px solid var(--color-line);
+  border-radius: 10px; padding: 4px; box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.menu-item {
+  display: flex; width: 100%; align-items: center; gap: 8px; border-radius: 6px; padding: 6px 10px;
+  font-size: 13px; text-align: left; color: var(--color-fg); background: transparent;
+}
+.menu-item svg { width: 14px; height: 14px; color: var(--color-muted); }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--color-surface); outline: none; }
+
+/* Token (chip) inputs for lists */
+.token-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 34px; padding: 3px 6px; cursor: text; }
+.token-field:focus-within { outline: 2px solid var(--accent-fg); outline-offset: 0; }
+.token { display: inline-flex; align-items: center; gap: 2px; border-radius: 999px; padding: 0 2px 0 8px; font-size: 12px; line-height: 20px; background: var(--color-surface); border: 1px solid var(--color-line); color: var(--color-fg); }
+.token button { display: inline-flex; border-radius: 999px; padding: 2px; color: var(--color-muted); }
+.token button:hover { color: var(--color-fg); }
+.token-field input { flex: 1; min-width: 8ch; border: 0; background: transparent; color: var(--color-fg); font-size: 13px; padding: 2px; }
+.token-field input:focus { outline: none; }
+
+/* Loading placeholders shaped like the content they stand in for */
+.skeleton { background: color-mix(in srgb, var(--color-fg) 8%, transparent); border-radius: 6px; animation: pulse 1.6s ease-in-out infinite; }
+
+kbd { font-family: ui-monospace, monospace; font-size: 11px; border: 1px solid var(--color-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--card-bg); color: var(--color-fg); }
+
 .scroll-thin { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--color-fg) 25%, transparent) transparent; }
 
 @media (prefers-reduced-motion: reduce) {
-  .toast-enter, .pulse-ring, .spin { animation: none; }
+  .toast-enter, .pulse-ring, .spin, .skeleton { animation: none; }
 }
