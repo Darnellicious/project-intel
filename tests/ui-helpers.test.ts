@@ -86,6 +86,10 @@ test("formatDate shows one format for dates, keeps the year only when it differs
   assert.match(formatDate("2025-03-04", now), /2025/);
   assert.match(formatDate("2026-12-18T14:30:00Z", now), /\d{1,2}:\d{2}/);
   assert.equal(formatDate("last Tuesday", now), "last Tuesday");
+  // A named zone shows the time there, with its abbreviation.
+  const ny = formatDate("2026-12-22T14:00:00Z", now, "America/New_York");
+  assert.match(ny, /9:00/);
+  assert.match(ny, /EST|GMT-5/);
   assert.equal(formatDate(undefined, now), "");
 });
 

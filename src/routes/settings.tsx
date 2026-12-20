@@ -340,7 +340,7 @@ function RefreshAutomationSettings() {
       </Field>
       <div id="schedule-preview" role="status" className="text-xs md:col-span-2">
         {preview.ok
-          ? <span className="text-muted">This schedule runs next on {preview.runs.map((r) => formatDate(r)).join(", then ")}.</span>
+          ? <span className="text-muted">This schedule runs next on {preview.runs.map((r) => formatDate(r, new Date(), settings.timezone.trim())).join(", then ")}.</span>
           : <span className="text-red-700 dark:text-red-400">{preview.error}</span>}
       </div>
       <Field label="Refresh playbook file (absolute server-host path)" wide>
@@ -396,7 +396,7 @@ function TokenInput({ label, value, onCommit, wide }: {
   usePendingDraft(text.trim() !== "");
 
   const add = (raw: string) => {
-    const extra = list(raw).filter((v) => !value.includes(v));
+    const extra = [...new Set(list(raw))].filter((v) => !value.includes(v));
     if (extra.length) onCommit([...value, ...extra]);
   };
   const remove = (v: string) => {

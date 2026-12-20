@@ -51,7 +51,7 @@ export function addDays(n: number): string {
 
 // One date format everywhere: "Dec 18" this year, "Dec 18, 2025" otherwise, plus the
 // time when the value has one. Text that isn't a date is shown as it is.
-export function formatDate(value?: string, now: Date = new Date()): string {
+export function formatDate(value?: string, now: Date = new Date(), timeZone?: string): string {
   if (!value) return "";
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const d = new Date(dateOnly ? `${value}T00:00:00` : value);
@@ -61,6 +61,11 @@ export function formatDate(value?: string, now: Date = new Date()): string {
   if (!dateOnly) {
     options.hour = "numeric";
     options.minute = "2-digit";
+  }
+  // Show a time in a named zone with that zone's abbreviation, so it can't be misread.
+  if (timeZone && !dateOnly) {
+    options.timeZone = timeZone;
+    options.timeZoneName = "short";
   }
   return d.toLocaleString(undefined, options);
 }

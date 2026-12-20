@@ -206,7 +206,8 @@ a.src-chip:hover { color: var(--accent-fg); border-color: var(--accent-fg); }
   font-size: 13px; text-align: left; color: var(--color-fg); background: transparent;
 }
 .menu-item svg { width: 14px; height: 14px; color: var(--color-muted); }
-.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--color-surface); outline: none; }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--color-surface); }
+.menu-item:focus-visible { outline-offset: -2px; }
 
 /* Token (chip) inputs for lists */
 .token-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 34px; padding: 3px 6px; cursor: text; }

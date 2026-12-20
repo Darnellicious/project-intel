@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { AlertTriangle, CalendarClock, Check, Clock, Inbox, Octagon, RefreshCw, Sparkles, User, X } from "lucide-react";
 import type { ItemKind, ProjectCard, RefreshRun, ScoredItem, UserState } from "../../shared/types.ts";
@@ -61,21 +61,12 @@ function Focus() {
   const setState = useSetItemState();
   const toast = useToast();
 
-  // "j" from anywhere on Focus (outside a field or an item) jumps to the first item.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "j" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [data-row-focus]")) return;
-      const first = document.querySelector<HTMLElement>("[data-row-focus]");
-      if (first) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  // When the bulk bar closes while one of its buttons has focus, keep focus in the queue.
+  const keepFocus = () => requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && document.contains(active)) return;
+    (document.querySelector<HTMLElement>("[data-row-focus]") ?? document.getElementById("main"))?.focus();
+  });
 
   // Rows that pass every filter except the stat tiles, so each tile's count matches the
   // list you get when you click it.
@@ -119,18 +110,29 @@ function Focus() {
   });
   const bulk = (state: UserState, until: string | undefined, done: string) => {
     const targets = chosen.map((i) => ({ key: i.key, previous: i.override }));
-    Promise.all(targets.map((t) => setState.mutateAsync({ key: t.key, state, until }))).then(
-      () => {
-        setSelected(new Set());
-        toast(`${done} ${plural(targets.length, "item")}`, "ok", {
+    // Settle every request, so items that did change can still be undone if others fail.
+    void Promise.allSettled(targets.map((t) => setState.mutateAsync({ key: t.key, state, until }))).then((results) => {
+      const changed = targets.filter((_, n) => results[n].status === "fulfilled");
+      const failed = targets.filter((_, n) => results[n].status === "rejected");
+      setSelected(new Set(failed.map((t) => t.key)));
+      keepFocus();
+      if (changed.length) {
+        toast(`${done} ${plural(changed.length, "item")}`, "ok", {
           label: "Undo",
-          run: () => Promise.all(targets.map((t) =>
+          run: () => void Promise.allSettled(changed.map((t) =>
             setState.mutateAsync({ key: t.key, state: t.previous?.state ?? null, until: t.previous?.until }),
-          )).then(() => toast("Undone"), (e: Error) => toast(e.message, "err")),
+          )).then((undo) => {
+            const stuck = undo.filter((r) => r.status === "rejected").length;
+            if (stuck) toast(`Couldn't undo ${plural(stuck, "item")}. Try again from each item.`, "err");
+            else toast("Undone");
+          }),
         });
-      },
-      (e: Error) => toast(e.message, "err"),
-    );
+      }
+      if (failed.length) {
+        const reason = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
+        toast(`${plural(failed.length, "item")} didn't change and ${failed.length === 1 ? "is" : "are"} still selected. ${reason instanceof Error ? reason.message : ""}`.trim(), "err");
+      }
+    });
   };
 
   return (
@@ -204,7 +206,7 @@ function Focus() {
         {hasData && items.length > 0 && (
           <details className="mb-2 text-xs text-muted">
             <summary className="cursor-pointer">Keyboard shortcuts</summary>
-            <p className="mt-1">Click an item or press <kbd>j</kbd> to start, then:</p>
+            <p className="mt-1">These work while an item, or one of its buttons, has keyboard focus:</p>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               {ROW_SHORTCUTS.map(([keys, what]) => (
                 <div key={keys} className="contents">
@@ -228,7 +230,7 @@ function Focus() {
               <X aria-hidden="true" /> Dismiss
             </button>
             <button type="button" className="btn" onClick={() => setSelected(new Set(shown.map((i) => i.key)))}>Select all {shown.length}</button>
-            <button type="button" className="btn ml-auto" onClick={() => setSelected(new Set())}>Clear selection</button>
+            <button type="button" className="btn ml-auto" onClick={() => { setSelected(new Set()); keepFocus(); }}>Clear selection</button>
           </div>
         )}
         {hasData && filtered && (

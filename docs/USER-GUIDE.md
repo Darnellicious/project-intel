@@ -281,10 +281,11 @@ Each row shows **Mark done**, a **Snooze** menu and a **More actions** menu.
 Every triage confirmation offers **Undo**. On Focus, tick rows to **Mark done**,
 **Snooze 1 day** or **Dismiss** several at once, also with Undo.
 
-Keyboard shortcuts on Focus: press `j` to reach the first item, then `j` / `k` to move,
-`d` done, `s` snooze 1 day, `w` snooze 1 week, `p` pin or unpin, `x` dismiss, and
-`Space` to select an item for bulk actions. The **Keyboard shortcuts** link above the
-queue lists them.
+Keyboard shortcuts work only while an item, or one of its buttons, has focus, so they
+never fire elsewhere on the page: `j` / `k` move to the next or previous item, `d` done,
+`s` snooze 1 day, `w` snooze 1 week, `p` pin or unpin, `x` dismiss, and `Space` selects
+the focused item for bulk actions. The **Keyboard shortcuts** link above the queue
+lists them.
 
 Use **Show done/snoozed** on Focus to include hidden rows, including dismissed items
 and source-completed items. A source `status: "done"` remains hidden even after
