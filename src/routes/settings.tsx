@@ -1,11 +1,13 @@
 import { createFileRoute, useBlocker } from "@tanstack/react-router";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { Plus, Save, Trash2 } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Plus, Save, Trash2, X } from "lucide-react";
 import type { Project, ProjectsConfig, RefreshSettings } from "../../shared/types.ts";
 import { useConfig, usePackageRegistry, useRefresh, useRefreshSettings, useSaveConfig, useSavePackageRegistry, useSaveRefreshSettings } from "../lib/api";
 import { useToast } from "../components/Toast";
 import { ErrorState, LoadingState } from "../components/PageState";
 import { useDocumentTitle } from "../lib/title";
+import { formatDate } from "../lib/format";
+import { previewSchedule, timezoneNames } from "../lib/schedule";
 import { ProjectDiscovery } from "../components/ProjectDiscovery";
 import { appendDiscoveredProject } from "../../shared/discovery";
 import { normalizeGithubRepo } from "../../shared/sources";
@@ -117,9 +119,7 @@ function Settings() {
         <Field label="Your name (used to detect items you own)">
           <input className="field" value={cfg.me.name} onChange={(e) => setCfg({ ...cfg, me: { ...cfg.me, name: e.target.value } })} />
         </Field>
-        <Field label="Aliases (comma-separated)">
-          <CommaSeparatedInput value={cfg.me.aliases} onCommit={(aliases) => setCfg((current) => current ? { ...current, me: { ...current.me, aliases } } : current)} />
-        </Field>
+        <TokenInput label="Aliases" value={cfg.me.aliases} onCommit={(aliases) => setCfg((current) => current ? { ...current, me: { ...current.me, aliases } } : current)} />
       </div>
 
       {cfg.projects.map((p, i) => {
@@ -155,30 +155,25 @@ function Settings() {
           <Field label="Description" wide>
             <textarea className="field" rows={2} value={p.description ?? ""} onChange={(e) => update(i, { description: e.target.value })} />
           </Field>
-          <Field label="Keywords (comma-separated)">
-            <CommaSeparatedInput value={p.keywords} onCommit={(keywords) => update(i, { keywords })} />
-          </Field>
-          <Field label="Teams channels (comma-separated)">
-            <CommaSeparatedInput value={p.channels} onCommit={(channels) => update(i, { channels })} />
-          </Field>
-          <Field label="Key people (comma-separated)">
-            <CommaSeparatedInput value={p.people ?? []} onCommit={(people) => update(i, { people })} />
-          </Field>
+          <TokenInput label="Keywords" value={p.keywords} onCommit={(keywords) => update(i, { keywords })} />
+          <TokenInput label="Teams channels" value={p.channels} onCommit={(channels) => update(i, { channels })} />
+          <TokenInput label="Key people" value={p.people ?? []} onCommit={(people) => update(i, { people })} />
           <Field label="Lookback days (1 to 90)">
             <LookbackInput value={p.lookbackDays ?? 14} onCommit={(lookbackDays) => update(i, { lookbackDays })} />
           </Field>
           <Field label="ADO hints (org/project/area path/tags/query)" wide>
             <input className="field" value={p.adoHints ?? ""} onChange={(e) => update(i, { adoHints: e.target.value })} />
           </Field>
-          <Field label="Slack channels (comma-separated; optional, needs a Slack connection)">
-            <CommaSeparatedInput value={p.slackChannels ?? []} onCommit={(slackChannels) => update(i, { slackChannels })} />
-          </Field>
-          <Field label="GitHub repositories (owner/name, comma-separated; optional)">
-            <CommaSeparatedInput
-              value={p.githubRepos ?? []}
-              onCommit={(githubRepos) => update(i, { githubRepos: githubRepos.map((repo) => normalizeGithubRepo(repo) ?? repo) })}
-            />
-          </Field>
+          <TokenInput label="Slack channels (optional, needs a Slack connection)" value={p.slackChannels ?? []}
+            onCommit={(slackChannels) => update(i, { slackChannels })} />
+          <TokenInput
+            label="GitHub repositories (owner/name, optional)"
+            value={p.githubRepos ?? []}
+            onCommit={(githubRepos) => update(i, {
+              // A URL and an owner/name for the same repository become one entry.
+              githubRepos: [...new Set(githubRepos.map((repo) => normalizeGithubRepo(repo) ?? repo))],
+            })}
+          />
           <div className="flex flex-wrap items-center gap-4 text-xs text-muted md:col-span-2">
             <span>Look through GitHub:</span>
             <label className="flex items-center gap-1.5">
@@ -238,9 +233,10 @@ function PackageRegistrySettings() {
   const toast = useToast();
   const [provider, setProvider] = useState<"npm" | "azure-artifacts" | null>(null);
   const [feed, setFeed] = useState("");
+  usePendingDraft(provider !== null);
 
   if (error) return <ErrorState title="Couldn't load the package registry setting" error={error} onRetry={() => void refetch()} />;
-  if (!data) return <LoadingState what="package registry" />;
+  if (!data) return <LoadingState what="package registry" rows={1} />;
   if (!data.available) return (
     <div className="seg-card rounded-xl p-4">
       <h2 className="section-title">Package registry (optional)</h2>
@@ -282,22 +278,13 @@ function PackageRegistrySettings() {
           onChange={(e) => { setProvider("azure-artifacts"); setFeed(e.target.value); }} />
       </Field>}
       <p className="text-xs text-muted break-all md:col-span-2">Configuration file: {data.file}</p>
-      <details className="text-xs text-muted md:col-span-2">
-        <summary className="cursor-pointer font-medium text-fg">Azure Artifacts setup details</summary>
-        <p className="mt-2">
-        Use the registry URL from Azure Artifacts' Connect to feed instructions. The plugin bundles Microsoft's
-        {" "}<code>artifacts-npm-credprovider</code> and a target-specific runtime (Windows x64 or glibc Linux x64/ARM64).
-        Windows setup:
-        {" "}<code>skills\ado-auth-readiness\scripts\Setup-AzureArtifactsNpm.ps1</code>.
-        Run it explicitly with -ProjectRoot, or add -CheckOnly for an offline bundle check.
-        Linux setup: <code>node skills/ado-auth-readiness/scripts/Setup-AzureArtifactsNpm.mjs --project-root &lt;checkout&gt;</code>
-        {" "}(add --check-only for a bundle check). Use the matching bundle; Linux requires MSAL libraries and a working keyring
-        to avoid unencrypted token caches. Alpine/musl requires Microsoft's separate portable provider and .NET 8.
-        No provider download or global installation is needed. Credentials stay in user-level npm configuration; do not enter them here or commit them.
-        {" "}<a className="underline" href="https://learn.microsoft.com/en-us/azure/devops/artifacts/npm/npmrc?view=azure-devops" target="_blank" rel="noreferrer">Authentication setup</a>.
-        This setting does not configure Copilot CLI or MCP authentication.
-        </p>
-      </details>
+      <p className="text-xs text-muted md:col-span-2">
+        Signing npm in to the feed is a separate step, run from a terminal. The
+        {" "}<a className="underline" href="https://github.com/darnellicious/project-intel/blob/main/docs/USER-GUIDE.md#configure-a-package-registry-source-checkout-only" target="_blank" rel="noreferrer">
+          package registry setup guide<span className="sr-only"> (opens in a new tab)</span>
+        </a>{" "}
+        has the commands for Windows and Linux. Keep credentials in your user-level npm configuration, never here.
+      </p>
     </div>
   );
 }
@@ -311,9 +298,13 @@ function RefreshAutomationSettings() {
   useEffect(() => {
     if (data && !settings) setSettings(data.settings);
   }, [data, settings]);
+  // Unsaved refresh settings count toward the page's leave warning too.
+  usePendingDraft(!!settings && !!data && JSON.stringify(settings) !== JSON.stringify(data.settings));
+  const zones = useMemo(() => timezoneNames(), []);
 
   if (error) return <ErrorState title="Couldn't load refresh settings" error={error} onRetry={() => void refetch()} />;
-  if (!settings || !data) return <LoadingState what="refresh settings" />;
+  if (!settings || !data) return <LoadingState what="refresh settings" rows={1} />;
+  const preview = previewSchedule(settings.cron, settings.timezone);
   const update = (patch: Partial<RefreshSettings>) => setSettings({ ...settings, ...patch });
 
   return (
@@ -325,7 +316,7 @@ function RefreshAutomationSettings() {
             onSuccess: () => toast("Refreshing with your saved settings"),
             onError: (e) => toast(e.message, "err"),
           })}>Refresh now</button>
-          <button type="button" className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate(settings, {
+          <button type="button" className="btn btn-primary" disabled={save.isPending || !preview.ok} onClick={() => save.mutate(settings, {
             onSuccess: (result) => { setSettings(result.settings); toast("Refresh settings saved"); },
             onError: (e) => toast(e.message, "err"),
           })}><Save /> Save refresh settings</button>
@@ -339,12 +330,22 @@ function RefreshAutomationSettings() {
         <input type="checkbox" checked={settings.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
         Enable scheduled refreshes
       </label>
-      <Field label="Cron schedule (minute hour day month weekday)">
-        <input className="field" value={settings.cron} onChange={(e) => update({ cron: e.target.value })} placeholder="0 9 * * 1-5" />
+      <Field label="Schedule (cron: minute hour day month weekday)">
+        <input className="field" value={settings.cron} onChange={(e) => update({ cron: e.target.value })} placeholder="0 9 * * 1-5"
+          aria-invalid={!preview.ok || undefined} aria-describedby="schedule-preview" />
       </Field>
-      <Field label="Timezone (IANA name)">
-        <input className="field" value={settings.timezone} onChange={(e) => update({ timezone: e.target.value })} placeholder="America/New_York" />
+      <Field label="Timezone">
+        <input className="field" list="timezone-names" value={settings.timezone} onChange={(e) => update({ timezone: e.target.value })}
+          placeholder="Start typing, e.g. America/New_York" aria-invalid={!preview.ok || undefined} aria-describedby="schedule-preview" />
+        <datalist id="timezone-names">
+          {zones.map((z) => <option key={z} value={z} />)}
+        </datalist>
       </Field>
+      <div id="schedule-preview" role="status" className="text-xs md:col-span-2">
+        {preview.ok
+          ? <span className="text-muted">This schedule runs next on {preview.runs.map((r) => formatDate(r, new Date(), settings.timezone.trim())).join(", then ")}.</span>
+          : <span className="text-red-700 dark:text-red-400">{preview.error}</span>}
+      </div>
       <Field label="Refresh playbook file (absolute server-host path)" wide>
         <input className="field" value={settings.refreshFile} onChange={(e) => update({ refreshFile: e.target.value })} />
       </Field>
@@ -359,8 +360,10 @@ function RefreshAutomationSettings() {
         <textarea className="field" rows={5} value={settings.instructions} onChange={(e) => update({ instructions: e.target.value })} />
       </Field>
       <div className="text-xs text-muted md:col-span-2">
-        Next scheduled run: {data.nextRun ? new Date(data.nextRun).toLocaleString() : "Disabled"} (saved schedule).
-        Missed runs are not replayed.
+        {data.settings.enabled
+          ? <>With the saved settings, the next refresh is {data.nextRun ? formatDate(data.nextRun) : "not scheduled"}.</>
+          : <>Scheduled refreshes are off in the saved settings.</>}
+        {" "}Missed runs are not replayed.
       </div>
       <div id="refresh-runs" className="flex flex-col gap-2 md:col-span-2">
         <h3 className="section-title">Recent refreshes</h3>
@@ -371,8 +374,8 @@ function RefreshAutomationSettings() {
         {!data.runs.length && <div className="text-xs text-muted">No runs in this history directory.</div>}
         {data.runs.map((run) => (
           <div key={run.id} className="rounded border border-line p-2 text-xs">
-            <div>{new Date(run.startedAt).toLocaleString()} · {run.trigger} · <strong>{run.status}</strong> · {run.projectIds.join(", ") || "All active projects"}</div>
-            {run.finishedAt && <div className="text-muted">Finished: {new Date(run.finishedAt).toLocaleString()}</div>}
+            <div>{formatDate(run.startedAt)} · {run.trigger} · <strong>{run.status}</strong> · {run.projectIds.join(", ") || "All active projects"}</div>
+            {run.finishedAt && <div className="text-muted">Finished: {formatDate(run.finishedAt)}</div>}
             {run.error && <div className="whitespace-pre-wrap text-red-700 dark:text-red-400">{run.error}</div>}
           </div>
         ))}
@@ -381,26 +384,77 @@ function RefreshAutomationSettings() {
   );
 }
 
-function CommaSeparatedInput({ value, onCommit }: { value: string[]; onCommit: (values: string[]) => void }) {
-  // Sync on the joined text, not the array: callers pass a fresh [] fallback on each
-  // render, and resetting on identity would erase what the user is typing.
-  const joined = value.join(", ");
-  const [text, setText] = useState(joined);
+// A list field shown as removable chips. Type and press Enter or a comma to add;
+// pasting "a, b, c" adds all three; Backspace in the empty box removes the last chip.
+function TokenInput({ label, value, onCommit, wide }: {
+  label: string;
+  value: string[];
+  onCommit: (values: string[]) => void;
+  wide?: boolean;
+}) {
+  const [text, setText] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const labelId = useId();
+  const hintId = useId();
+  usePendingDraft(text.trim() !== "");
 
-  useEffect(() => setText(joined), [joined]);
-  usePendingDraft(list(text).join(", ") !== joined);
+  const add = (raw: string) => {
+    const extra = [...new Set(list(raw))].filter((v) => !value.includes(v));
+    if (extra.length) onCommit([...value, ...extra]);
+  };
+  const remove = (v: string) => {
+    onCommit(value.filter((x) => x !== v));
+    input.current?.focus();
+  };
 
   return (
-    <input
-      className="field"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        const values = list(text);
-        setText(values.join(", "));
-        onCommit(values);
-      }}
-    />
+    <div className={`flex flex-col gap-1 text-xs text-muted ${wide ? "md:col-span-2" : ""}`}>
+      <span id={labelId}>{label}</span>
+      <div className="field token-field" onClick={(e) => { if (e.target === e.currentTarget) input.current?.focus(); }}>
+        {value.length > 0 && (
+          <ul className="contents" aria-labelledby={labelId}>
+            {value.map((v) => (
+              <li key={v} className="token">
+                {v}
+                <button type="button" aria-label={`Remove ${v}`} onClick={() => remove(v)}>
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <input
+          ref={input}
+          aria-labelledby={labelId}
+          aria-describedby={hintId}
+          value={text}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (next.includes(",")) {
+              const parts = next.split(",");
+              add(parts.slice(0, -1).join(","));
+              setText(parts.at(-1) ?? "");
+            } else {
+              setText(next);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add(text);
+              setText("");
+            } else if (e.key === "Backspace" && !text && value.length) {
+              onCommit(value.slice(0, -1));
+            }
+          }}
+          onBlur={() => {
+            if (text.trim()) add(text);
+            setText("");
+          }}
+        />
+      </div>
+      <span id={hintId} className="sr-only">Press Enter or type a comma to add. Backspace removes the last one.</span>
+    </div>
   );
 }
 

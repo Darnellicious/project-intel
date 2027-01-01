@@ -27,6 +27,9 @@ export function SortableList<T extends Row>({ rows, children, hint = true }: {
   const canMove = (from: T | undefined, to: T | undefined) =>
     !!from && !!to && from.key !== to.key &&
     (from.override?.state === "pinned") === (to.override?.state === "pinned");
+  // Says when a move would change the item's priority, so it never happens silently.
+  const priorityNote = (from: T, to: T | undefined) =>
+    to && (to.priority ?? "P2") !== (from.priority ?? "P2") ? ` (becomes ${to.priority ?? "P2"})` : "";
   const move = (key: string, target: T, position: "before" | "after") => {
     if (reorder.isPending) return;
     setDragKey(null);
@@ -41,7 +44,10 @@ export function SortableList<T extends Row>({ rows, children, hint = true }: {
     <div className="flex flex-col gap-2" aria-busy={reorder.isPending}>
       {hint && <p className="text-xs text-muted">{REORDER_HINT}</p>}
       <span className="sr-only" role="status">{reorder.isPending ? "Saving order" : ""}</span>
-      {rows.map((row, index) => (
+      {rows.map((row, index) => {
+        const dragged = dragKey ? rows.find((r) => r.key === dragKey) : undefined;
+        const dropNote = drop?.key === row.key && dragged ? priorityNote(dragged, row) : "";
+        return (
         <div
           key={row.key}
           className={clsx("sortable-row", dragKey === row.key && "is-dragging",
@@ -63,6 +69,7 @@ export function SortableList<T extends Row>({ rows, children, hint = true }: {
             move(dragKey, row, event.clientY < rect.top + rect.height / 2 ? "before" : "after");
           }}
         >
+          {dropNote && <span className="drop-label" aria-hidden="true">Moves to {row.priority ?? "P2"}</span>}
           {children(row, (
             <div className="flex flex-col items-center">
               {/* Pointer-only drag handle: kept out of the tab order and the accessibility tree,
@@ -82,16 +89,19 @@ export function SortableList<T extends Row>({ rows, children, hint = true }: {
                 }}
                 onDragEnd={() => { setDragKey(null); setDrop(null); }}
               ><GripVertical /></button>
-              <button type="button" className="icon-btn" title="Move up" aria-label={`Move up: ${row.title}`}
+              <button type="button" className="icon-btn" title={`Move up${priorityNote(row, rows[index - 1])}`}
+                aria-label={`Move up: ${row.title}${priorityNote(row, rows[index - 1])}`}
                 disabled={reorder.isPending || !canMove(row, rows[index - 1])}
                 onClick={() => move(row.key, rows[index - 1], "before")}><ArrowUp /></button>
-              <button type="button" className="icon-btn" title="Move down" aria-label={`Move down: ${row.title}`}
+              <button type="button" className="icon-btn" title={`Move down${priorityNote(row, rows[index + 1])}`}
+                aria-label={`Move down: ${row.title}${priorityNote(row, rows[index + 1])}`}
                 disabled={reorder.isPending || !canMove(row, rows[index + 1])}
                 onClick={() => move(row.key, rows[index + 1], "after")}><ArrowDown /></button>
             </div>
           ))}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

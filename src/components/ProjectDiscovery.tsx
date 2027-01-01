@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { setupFields, type SetupDetails } from "../../shared/discovery.ts";
+import { setupFields, type Discovery, type SetupDetails } from "../../shared/discovery.ts";
 import type { Project } from "../../shared/types.ts";
 import { useDiscovery, useDiscoveryActions } from "../lib/api.ts";
 
@@ -8,6 +8,15 @@ const labels = {
   channels: "Teams channels", people: "Key people", adoHints: "ADO hints", lookbackDays: "Lookback days",
 };
 
+
+// Plain words for each discovery state; the session ID stays behind "Session details".
+const DISCOVERY_STATE: Record<Discovery["state"], string> = {
+  running: "Copilot is gathering details about your project…",
+  ready: "Your draft is ready to review below.",
+  failed: "Discovery didn't finish. You can retry it.",
+  cancelled: "Discovery was cancelled.",
+  saved: "The project is saved.",
+};
 export function ProjectDiscovery({ onSaved, configSaving, onSavingChange }: {
   onSaved: (project: Project) => void;
   configSaving: boolean;
@@ -88,7 +97,13 @@ export function ProjectDiscovery({ onSaved, configSaving, onSavingChange }: {
       </div>
       <div role="status" aria-live="polite" className="text-xs text-muted">
         {start.isPending ? "Starting a new discovery session..." : job?.progress}
-        {job && <div>Discovery session: {job.sessionId} ({job.state})</div>}
+        {job && <div className="font-medium text-fg">{DISCOVERY_STATE[job.state]}</div>}
+        {job && (
+          <details className="mt-1">
+            <summary className="cursor-pointer">Session details</summary>
+            <div className="mt-1 break-all">Copilot session ID: {job.sessionId}</div>
+          </details>
+        )}
       </div>
       {error && <div role="alert" className="text-sm">
         {error.message}

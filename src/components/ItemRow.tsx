@@ -1,12 +1,40 @@
 import { useRef } from "react";
 import clsx from "clsx";
-import { Check, Clock, MessageSquareReply, Pin, PinOff, RotateCcw, X } from "lucide-react";
+import { Check, Clock, MessageSquareReply, Ellipsis, Pin, PinOff, RotateCcw, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import type { ScoredItem, UserState } from "../../shared/types.ts";
 import { useClearDraft, useDraftStatus, useFollowUp, useSetItemState } from "../lib/api.ts";
-import { addDays, dueLabel, shortDate } from "../lib/format.ts";
+import { addDays, dueLabel, formatDate, shortDate } from "../lib/format.ts";
 import { KindBadge, PriorityBadge, ProjectTag, SourceLinks } from "./Badges.tsx";
+import { Menu, type MenuItem } from "./Menu.tsx";
 import { useToast } from "./Toast.tsx";
+
+// Move keyboard focus to the next or previous row on the page (j / k).
+export function focusSiblingRow(from: HTMLElement, step: 1 | -1): void {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-row-focus]"));
+  const at = rows.indexOf(from);
+  const next = rows[at + step];
+  if (next) {
+    next.focus();
+    next.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/** Keys a focused row answers to. Shown in the shortcuts help on Focus. */
+export const ROW_SHORTCUTS: [string, string][] = [
+  ["j / k", "Next / previous item"],
+  ["d", "Mark done"],
+  ["s", "Snooze for 1 day"],
+  ["w", "Snooze for 1 week"],
+  ["p", "Pin or unpin"],
+  ["x", "Dismiss"],
+  ["Space", "Select for bulk actions"],
+];
+
+function typingIn(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.matches("input, textarea, select, [contenteditable='true']") || !!el.closest('[role="menu"]'));
+}
 
 // After a row leaves the list, keep keyboard focus nearby instead of dropping it on <body>:
 // the next row, else the previous row, else the main region when it was the only row.
@@ -29,7 +57,14 @@ export function focusNeighbour(row: HTMLElement | null): () => void {
   };
 }
 
-export function ItemRow({ item, showProject = true, reorderControls }: { item: ScoredItem; showProject?: boolean; reorderControls?: React.ReactNode }) {
+export function ItemRow({ item, showProject = true, reorderControls, selected, onToggleSelect }: {
+  item: ScoredItem;
+  showProject?: boolean;
+  reorderControls?: React.ReactNode;
+  /** When given, the row shows a checkbox for bulk actions. */
+  selected?: boolean;
+  onToggleSelect?: () => void;
+}) {
   const setState = useSetItemState();
   const followUp = useFollowUp();
   const draft = useDraftStatus(item.key);
@@ -64,6 +99,40 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
     );
   };
 
+  const togglePin = () => set(pinned ? null : "pinned", undefined, pinned ? "Unpinned" : "Pinned");
+  const more: MenuItem[] = [
+    { label: pinned ? "Unpin" : "Pin to top", icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, onSelect: togglePin },
+    { label: "Dismiss (not relevant)", icon: <X aria-hidden="true" />, onSelect: () => set("dismissed", undefined, "Dismissed") },
+    {
+      label: "Ask Copilot to draft a follow-up",
+      icon: <MessageSquareReply aria-hidden="true" />,
+      disabled: draft?.state === "pending",
+      onSelect: () => followUp.mutate(item.key),
+    },
+    ...(ov ? [{ label: "Reset triage", icon: <RotateCcw aria-hidden="true" />, onSelect: () => set(null, undefined, "Reset") }] : []),
+  ];
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || typingIn(e.target)) return;
+    const key = e.key;
+    const act: Record<string, () => void> = {
+      j: () => rowRef.current && focusSiblingRow(rowRef.current, 1),
+      k: () => rowRef.current && focusSiblingRow(rowRef.current, -1),
+      d: () => set("done", undefined, "Marked done"),
+      s: () => set("snoozed", addDays(1), "Snoozed for 1 day"),
+      w: () => set("snoozed", addDays(7), "Snoozed for 1 week"),
+      p: togglePin,
+      x: () => set("dismissed", undefined, "Dismissed"),
+    };
+    if (act[key]) {
+      e.preventDefault();
+      act[key]();
+    } else if (key === " " && e.target === rowRef.current && onToggleSelect) {
+      e.preventDefault();
+      onToggleSelect();
+    }
+  };
+
   return (
     <div
       ref={rowRef}
@@ -71,9 +140,19 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
       data-row-focus
       role="group"
       aria-label={item.title}
-      className={clsx("seg-card rounded-xl p-3.5", pinned && "is-pinned", item.hidden && "is-muted")}
+      onKeyDown={onKeyDown}
+      className={clsx("seg-card rounded-xl p-3.5", pinned && "is-pinned", item.hidden && "is-muted", selected && "is-selected")}
     >
       <div className="flex items-start gap-3">
+        {onToggleSelect && (
+          <input
+            type="checkbox"
+            className="mt-1.5 size-4 shrink-0"
+            checked={!!selected}
+            onChange={onToggleSelect}
+            aria-label={`Select: ${item.title}`}
+          />
+        )}
         {reorderControls}
         <div className="flex flex-col items-center gap-1 pt-0.5">
           <PriorityBadge p={item.priority} />
@@ -91,7 +170,7 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
             )}
             {pinned && <span className="badge badge-neutral"><Pin aria-hidden="true" className="size-3" />Pinned</span>}
             {item.isNew && <span className="badge badge-new">New</span>}
-            {item.status === "blocked" && <span className="badge pri-p0">Blocked</span>}
+            {item.status === "blocked" && <span className="badge badge-alert">Blocked</span>}
             {due && <span className={clsx("badge", `due-${due.tone}`)}>{due.text}</span>}
             {ov?.state === "snoozed" && <span className="badge bg-surface text-muted">{snoozedUntil ? `Snoozed until ${snoozedUntil}` : "Snoozed"}</span>}
             {ov?.state === "done" && <span className="badge bg-surface text-muted">Done</span>}
@@ -108,7 +187,7 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
           {(item.owner || item.date) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
               {item.owner && <span>Owner: <span className={clsx(item.ownerIsMe && "font-semibold text-fg")}>{item.ownerIsMe ? `${item.owner} (you)` : item.owner}</span></span>}
-              {item.date && <span>{item.date}</span>}
+              {item.date && <span>{formatDate(item.date)}</span>}
             </div>
           )}
           {item.sources.length > 0 && (
@@ -117,26 +196,20 @@ export function ItemRow({ item, showProject = true, reorderControls }: { item: S
             </div>
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
-          {ov ? (
-            <IconBtn title="Reset triage" onClick={() => set(null, undefined, "Reset")}><RotateCcw /></IconBtn>
-          ) : null}
-          <IconBtn title={pinned ? "Unpin" : "Pin to top"} onClick={() => set(pinned ? null : "pinned", undefined, pinned ? "Unpinned" : "Pinned")}>
-            {pinned ? <PinOff /> : <Pin />}
-          </IconBtn>
-          <IconBtn title="Snooze for 1 day" onClick={() => set("snoozed", addDays(1), "Snoozed for 1 day")}><Clock /></IconBtn>
-          <IconBtn title="Snooze for 1 week" label="1w, snooze for 1 week" onClick={() => set("snoozed", addDays(7), "Snoozed for 1 week")}>
-            <span aria-hidden="true" className="text-xs font-semibold">1w</span>
-          </IconBtn>
+        {/* One primary action stays visible; the rest sit in two labelled menus. */}
+        <div className="flex shrink-0 items-start gap-1">
           <IconBtn title="Mark done" onClick={() => set("done", undefined, "Marked done")}><Check /></IconBtn>
-          <IconBtn title="Dismiss (not relevant)" onClick={() => set("dismissed", undefined, "Dismissed")}><X /></IconBtn>
-          <IconBtn
-            title="Ask Copilot to draft a follow-up"
-            disabled={draft?.state === "pending"}
-            onClick={() => followUp.mutate(item.key)}
-          >
-            <MessageSquareReply />
-          </IconBtn>
+          <Menu
+            label={`Snooze: ${item.title}`}
+            title="Snooze"
+            icon={<Clock aria-hidden="true" />}
+            items={[
+              { label: "Snooze for 1 day", onSelect: () => set("snoozed", addDays(1), "Snoozed for 1 day") },
+              { label: "Snooze for 3 days", onSelect: () => set("snoozed", addDays(3), "Snoozed for 3 days") },
+              { label: "Snooze for 1 week", onSelect: () => set("snoozed", addDays(7), "Snoozed for 1 week") },
+            ]}
+          />
+          <Menu label={`More actions: ${item.title}`} title="More actions" icon={<Ellipsis aria-hidden="true" />} items={more} />
         </div>
       </div>
       {/* Draft output sits below the row, at full width. */}
