@@ -1,37 +1,37 @@
 {
-  "_BacklogCard-BOJFiC3M.js": {
-    "file": "assets/BacklogCard-BOJFiC3M.js",
+  "_BacklogCard-CA2bABxO.js": {
+    "file": "assets/BacklogCard-CA2bABxO.js",
     "name": "BacklogCard",
     "imports": [
       "index.html",
-      "_SortableList-DFfFKbT0.js",
-      "_PageState-CXmtATKe.js"
+      "_SortableList-Codw2-g2.js",
+      "_PageState-DwyNWHqL.js"
     ]
   },
-  "_PageState-CXmtATKe.js": {
-    "file": "assets/PageState-CXmtATKe.js",
+  "_PageState-DwyNWHqL.js": {
+    "file": "assets/PageState-DwyNWHqL.js",
     "name": "PageState",
     "imports": [
       "index.html"
     ]
   },
-  "_SortableList-DFfFKbT0.js": {
-    "file": "assets/SortableList-DFfFKbT0.js",
+  "_SortableList-Codw2-g2.js": {
+    "file": "assets/SortableList-Codw2-g2.js",
     "name": "SortableList",
     "imports": [
       "index.html",
-      "_PageState-CXmtATKe.js"
+      "_PageState-DwyNWHqL.js"
     ]
   },
-  "_useBlocker-CPQ4yQWK.js": {
-    "file": "assets/useBlocker-CPQ4yQWK.js",
+  "_useBlocker-Bev2RSxS.js": {
+    "file": "assets/useBlocker-Bev2RSxS.js",
     "name": "useBlocker",
     "imports": [
       "index.html"
     ]
   },
   "index.html": {
-    "file": "assets/index-Caj4AorB.js",
+    "file": "assets/index-DjreWeC_.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
@@ -42,54 +42,54 @@
       "src/routes/project.$id.tsx?tsr-split=component"
     ],
     "css": [
-      "assets/index-D3LyII65.css"
+      "assets/index-DEcNAf4o.css"
     ]
   },
   "src/routes/backlog.tsx?tsr-split=component": {
-    "file": "assets/backlog-ibIPg-XX.js",
+    "file": "assets/backlog-DXefPgHF.js",
     "name": "backlog",
     "src": "src/routes/backlog.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_PageState-CXmtATKe.js",
-      "_BacklogCard-BOJFiC3M.js",
-      "_SortableList-DFfFKbT0.js"
+      "_PageState-DwyNWHqL.js",
+      "_BacklogCard-CA2bABxO.js",
+      "_SortableList-Codw2-g2.js"
     ]
   },
   "src/routes/index.tsx?tsr-split=component": {
-    "file": "assets/index-CW3mbPrW.js",
+    "file": "assets/index-BJLwdNpx.js",
     "name": "index",
     "src": "src/routes/index.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_SortableList-DFfFKbT0.js",
-      "_PageState-CXmtATKe.js"
+      "_SortableList-Codw2-g2.js",
+      "_PageState-DwyNWHqL.js"
     ]
   },
   "src/routes/project.$id.tsx?tsr-split=component": {
-    "file": "assets/project._id-D-sheuHT.js",
+    "file": "assets/project._id-D628bgL_.js",
     "name": "project._id",
     "src": "src/routes/project.$id.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_PageState-CXmtATKe.js",
-      "_SortableList-DFfFKbT0.js",
-      "_BacklogCard-BOJFiC3M.js",
-      "_useBlocker-CPQ4yQWK.js"
+      "_PageState-DwyNWHqL.js",
+      "_SortableList-Codw2-g2.js",
+      "_BacklogCard-CA2bABxO.js",
+      "_useBlocker-Bev2RSxS.js"
     ]
   },
   "src/routes/settings.tsx?tsr-split=component": {
-    "file": "assets/settings-D0sjA-cz.js",
+    "file": "assets/settings-CKIFyL23.js",
     "name": "settings",
     "src": "src/routes/settings.tsx?tsr-split=component",
     "isDynamicEntry": true,
     "imports": [
       "index.html",
-      "_useBlocker-CPQ4yQWK.js",
-      "_PageState-CXmtATKe.js"
+      "_useBlocker-Bev2RSxS.js",
+      "_PageState-DwyNWHqL.js"
     ]
   }
 }
